@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk.Worker">
+
+  <PropertyGroup>
+    <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
+    <EnableAotAnalyzer>true</EnableAotAnalyzer>
+    <EnableConfigurationBindingGenerator>true</EnableConfigurationBindingGenerator>
+    <ReeveThirdPartyNotices>publish</ReeveThirdPartyNotices>
+    <ReeveThirdPartyNoticesArtefact>the Reeve Bluetooth adapter image</ReeveThirdPartyNoticesArtefact>
+    <WarningsAsErrors>$(WarningsAsErrors);$(ReeveAotAnalyzerErrors)</WarningsAsErrors>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Hosting" Version="11.0.0" />
+    <PackageReference Include="Linux.Bluetooth" Version="6.0.0-pre3" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Reeve.Ble.Decoding" Version="$(ReeveSdkVersion)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Reeve.Adapters.Protocol" Version="$(ReeveSdkVersion)" />
+    <PackageReference Include="Reeve.Discovery.Contracts" Version="$(ReeveSdkVersion)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Reeve.Adapters.Bluetooth.Tests" />
+  </ItemGroup>
+</Project>

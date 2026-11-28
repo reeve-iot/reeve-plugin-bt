@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <AssemblyName>Reeve.Plugins.Bluetooth</AssemblyName>
+    <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
+    <EnableAotAnalyzer>true</EnableAotAnalyzer>
+    <WarningsAsErrors>$(WarningsAsErrors);$(ReeveAotAnalyzerErrors)</WarningsAsErrors>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Reeve.Plugins.Bluetooth.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Reeve.PluginAbstractions" Version="$(ReeveSdkVersion)" />
+    <PackageReference Include="Reeve.PluginAuthoring" Version="$(ReeveSdkVersion)" />
+    <PackageReference Include="Reeve.Contracts" Version="$(ReeveSdkVersion)" />
+    <PackageReference Include="Reeve.Adapters.Protocol" Version="$(ReeveSdkVersion)" />
+  </ItemGroup>
+
+</Project>

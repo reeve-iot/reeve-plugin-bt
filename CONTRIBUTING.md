@@ -1,0 +1,78 @@
+# Contributing
+
+## Building
+
+You need the .NET 11 SDK. The Reeve SDK packages come from nuget.org.
+
+```bash
+dotnet build ReevePluginBt.slnx -c Release
+```
+
+Every project targets `net11.0`, so the plugin loads only into a Reeve host on .NET 11. The Reeve SDK version is
+set once, as `ReeveSdkVersion` in `Directory.Build.props`. Keep it at or below the oldest Reeve version the
+plugin supports: a host refuses a plugin built against a newer SDK than its own. The manifest's
+`minBackendVersion` in `reeve-plugin.json` states that floor.
+
+The plugin and the adapter build with the trim and AOT analyzers, and their warnings fail the build. Serialize
+JSON through a `JsonSerializerContext` or a `JsonTypeInfo<T>` overload, never the reflection overloads.
+
+### Adapter image
+
+The build context is the repository root:
+
+```bash
+docker buildx build -f src/Reeve.Adapters.Bluetooth/Dockerfile --load -t reeve-bluetooth-adapter:dev .
+```
+
+The image build writes `/app/THIRD-PARTY-NOTICES.md` and `/usr/share/doc/reeve/OS-PACKAGES.md`, and fails when a
+package's licence cannot be reproduced. See [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+
+### Plugin package
+
+`reeve-plugindev pack`, from the `Reeve.PluginDev` dotnet tool, publishes the plugin, strips the assemblies the
+host provides and writes the release manifest and layer:
+
+```bash
+dotnet tool install Reeve.PluginDev --version 1.0.0 --tool-path .reeve-tools
+.reeve-tools/reeve-plugindev pack --project src/Reeve.Plugins.Bluetooth/Reeve.Plugins.Bluetooth.csproj \
+  --manifest reeve-plugin.json --out pack-out --version 0.0.0-dev --unsigned
+```
+
+## Testing
+
+```bash
+dotnet test ReevePluginBt.slnx -c Release
+sh tools/third-party-notices/test-os-packages.sh
+```
+
+The tests need no radio and no running Reeve: the adapter tests run against fakes of BlueZ and an in-process mock
+of the workload gateway, and the plugin tests use `Reeve.PluginAuthoring.TestKit`.
+
+## Proposing a change
+
+Open a pull request against `main`. CI builds the solution, runs the tests, packs the plugin and builds the
+adapter image. Update the documentation and `CHANGELOG.md` in the same pull request when behaviour,
+configuration or the manifest changes.
+
+The plugin and the adapter share a few wire literals, among them the `__adapterPubKey` and `__bleDiscovery` keys
+and the `bluetooth.radio-health` data kind. They are declared on both sides; change them together. The full list
+is in [the architecture overview](docs/architecture/README.md#wire-contracts).
+
+## Releasing
+
+A release is a `vX.Y.Z` tag on `main`, with a matching `## [X.Y.Z]` section in `CHANGELOG.md`. The plugin and
+the adapter are released together under that tag. The Release workflow:
+
+1. runs CI;
+2. builds the adapter image and records its manifest digest;
+3. stamps that digest into the plugin manifest, packs the plugin and signs it with the `REEVE_PLUGIN_SIGNING_KEY`
+   secret (an Ed25519 key in PEM form, signer label `reeve`), refusing a key that is not the official publisher
+   key Reeve trusts;
+4. pushes the image to `ghcr.io/reeve-iot/reeve-plugin-bt/bluetooth-adapter` (tags `X.Y.Z`, `X.Y` and `X`) and
+   the plugin to `ghcr.io/reeve-iot/reeve-plugin-bt:X.Y.Z`, refusing a version that is already published;
+5. checks that both packages pull anonymously, then creates the GitHub Release from the CHANGELOG section.
+
+Nothing is pushed until every build step has passed. A published version is never replaced: to fix a release,
+release a new patch version. Packages that ghcr.io creates on a first push are private, so on the first release
+the anonymous pull check fails; make both packages public in the organisation's package settings and use
+**Re-run failed jobs**. **Re-run all jobs** would rebuild and be refused as already published.

@@ -1,0 +1,11 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Reeve.Plugins.Bluetooth/Reeve.Plugins.Bluetooth.csproj" />
+    <Project Path="src/Reeve.Adapters.Bluetooth/Reeve.Adapters.Bluetooth.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Reeve.Plugins.Bluetooth.Tests/Reeve.Plugins.Bluetooth.Tests.csproj" />
+    <Project Path="tests/Reeve.Adapters.Bluetooth.Tests/Reeve.Adapters.Bluetooth.Tests.csproj" />
+    <Project Path="tests/Reeve.Adapters.Bluetooth.ConformanceTests/Reeve.Adapters.Bluetooth.ConformanceTests.csproj" />
+  </Folder>
+</Solution>

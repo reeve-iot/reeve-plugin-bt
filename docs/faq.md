@@ -1,0 +1,114 @@
+# FAQ
+
+## Problems
+
+### The adapter shows offline
+
+The adapter has no session with the gateway: its container is not running or crash-loops, it cannot reach the
+gateway URL, or the gateway refuses its token.
+
+Check that the adapter workload is running, read its log for connect failures, and check that the gateway URL
+Reeve gives the workload is reachable from the node.
+
+### The adapter crash-loops on start
+
+The gateway URL is missing or malformed, or the bindkey store path is not writable. The adapter reads its gateway
+settings from the `REEVE_*` environment variables that Reeve sets and stops at once without a usable URL. A URL
+that parses but does not answer is retried and logged as a failed connect instead.
+
+Check that `REEVE_GATEWAY_URL`, `REEVE_WORKLOAD_TOKEN`, `REEVE_SPEC_HASH` and `REEVE_INSTANCE_ID` are set on the
+adapter, and that the bindkey volume is mounted writable at `/data`.
+
+### `l2cap EADDRINUSE`, or bluetoothd cannot register the controller
+
+A `bluetoothd` on the host is bound to the same radio, or the container lacks `NET_BIND_SERVICE`, which the
+bundled `bluetoothd` needs for the privileged L2CAP channels it opens.
+
+Stop the host's `bluetoothd` for that radio, and run the adapter with host networking and `NET_ADMIN`, `NET_RAW`
+and `NET_BIND_SERVICE`.
+
+### The adapter reports Degraded
+
+BLE discovery is not running. The health report's last error says why: no Bluetooth adapter was found (the
+adapter runs on a node without a radio, or the dongle was unplugged or reset), `bluetoothd` left the bus, the
+radio was powered off, or the container lacks `NET_ADMIN` or `NET_RAW`. The adapter keeps retrying and returns
+to `Online` by itself once the radio is back. While it is degraded, the Bluetooth plugin's health is `Degraded`
+with the same reason.
+
+Check that the node has the dongle, that the adapter is scheduled there (see the `nodeSelector` parameter), and
+that it has the capabilities listed in [operations](operations/README.md#installation). An `adapterName` set to a
+specific `hciN` stays degraded when the dongle comes back under another index; leave it at `auto`.
+
+### No devices are discovered
+
+The devices are out of range, discovery did not start, or the radio is soft-blocked or its link is down.
+
+Check the range, that `hciconfig` shows the radio up, and that the adapter's health is `Online`. The adapter's
+entrypoint unblocks rfkill and raises the link at start; its log warns when it cannot find `bluetoothd`.
+
+### A sensor shows one reading at a time, or refreshes only every few minutes
+
+Many sensors put one reading in each advertisement (temperature, then humidity, then battery) and repeat the
+same measurement for minutes, because they measure less often than they advertise.
+
+No fix is needed. The adapter keeps the latest value of each reading, so the device shows them together, and the
+values refresh at the sensor's own pace.
+
+### Setting a bindkey reports that the key was not sent
+
+No adapter was online, the device has not been heard yet, or the send failed. The key is saved, and the backend
+replica that holds the adapter's session sends it when the device is next heard.
+
+With several backend replicas that is not guaranteed: run **Set device bindkey** again while the adapter is
+online and the device is advertising. An adapter that restarts receives every saved key by itself.
+
+### Readings of an encrypted sensor do not decode
+
+The stored bindkey does not match the device, or no bindkey is set.
+
+Set the correct bindkey again; the new one replaces the old one.
+
+### A device is missing from the bindkeys view on one replica
+
+With several backend replicas, only the replica that holds the adapter's session receives its reports
+directly. The others learn the device list from the reports Reeve relays to them and from checkpoints. Whether a
+device has a key is read from shared plugin storage, so it is the same on every replica.
+
+No action is needed; the view catches up with the next report from the device.
+
+### Encrypted sensors stopped decoding after the bindkey volume was recreated
+
+The adapter's bindkey store and its master key (`bindkeys.dat` and `bindkeys.dat.key`) live on that volume, so
+the restarted adapter starts with an empty store.
+
+The keys set through Reeve come back by themselves: the plugin keeps every bindkey and hands it to the restarted
+adapter when the device is next heard. Keep the volume persistent (see [operations](operations/README.md#backup))
+so readings decode from the first advertisement after a restart.
+
+## Questions
+
+### Why does a nearby phone or beacon never appear as a device?
+
+The adapter tracks a device only once one of its advertisements decodes to a reading, or is an encrypted
+MiBeacon frame waiting for its bindkey. Phones, wearables and most beacons are neither. A beacon with a public or
+static address still shows up as a discovery candidate.
+
+### Why is there no discovery candidate for my device?
+
+A candidate is published only for a public or static random address. Resolvable and non-resolvable private
+addresses change every few minutes and the adapter cannot resolve them, so a device that uses one gets no
+candidate.
+
+### What happens to a device the adapter has not heard for a long time?
+
+After `ForgetAfterHours` (default 24) the adapter forgets it, and it leaves the snapshot the adapter sends on
+reconnect. Reeve keeps the device. When it is heard again, the adapter announces it afresh.
+
+### Why does setting a bindkey need `integrations.manage`?
+
+The bindkey actions are plugin instance actions, and Reeve allows instance actions to anyone with
+`integrations.manage`, the permission for configuring plugins.
+
+### Which library does the adapter use to talk to BlueZ?
+
+The adapter drives its bundled BlueZ through `Linux.Bluetooth`, a 6.0 preview release.

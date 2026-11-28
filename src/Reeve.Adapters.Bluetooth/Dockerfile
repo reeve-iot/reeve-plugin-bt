@@ -1,0 +1,39 @@
+# syntax=docker/dockerfile:1
+
+ARG DOTNET_VERSION=11.0
+
+FROM mcr.microsoft.com/dotnet/sdk:${DOTNET_VERSION} AS dotnet-build
+
+WORKDIR /src
+
+COPY nuget.config Directory.Build.props Directory.Build.targets ./
+COPY tools/third-party-notices/ThirdPartyNotices.targets tools/third-party-notices/WriteThirdPartyNotices.cs tools/third-party-notices/
+COPY tools/third-party-notices/licenses/ tools/third-party-notices/licenses/
+COPY src/Reeve.Adapters.Bluetooth/ src/Reeve.Adapters.Bluetooth/
+
+RUN dotnet publish src/Reeve.Adapters.Bluetooth/Reeve.Adapters.Bluetooth.csproj \
+    -c Release \
+    -o /app/publish \
+    /p:UseAppHost=false
+
+FROM mcr.microsoft.com/dotnet/runtime:${DOTNET_VERSION} AS final
+
+LABEL org.opencontainers.image.licenses="MIT"
+
+COPY LICENSE /usr/share/licenses/reeve/LICENSE
+
+RUN --mount=type=bind,source=tools/third-party-notices/os-packages.sh,target=/tmp/os-packages.sh \
+    apt-get update \
+    && apt-get install -y --no-install-recommends bluez dbus rfkill \
+    && sh /tmp/os-packages.sh /usr/share/doc/reeve/OS-PACKAGES.md \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY src/Reeve.Adapters.Bluetooth/docker/reeve-dbus-system.conf /etc/reeve-dbus/system.conf
+COPY src/Reeve.Adapters.Bluetooth/docker/entrypoint.sh /usr/local/bin/reeve-bt-entrypoint.sh
+RUN chmod +x /usr/local/bin/reeve-bt-entrypoint.sh
+
+WORKDIR /app
+COPY --from=dotnet-build /app/publish .
+RUN printf '\n## Operating system packages\n\nThe operating system packages of this image, with their licences and the written offer for their source code, are listed in `/usr/share/doc/reeve/OS-PACKAGES.md`.\n' >> /app/THIRD-PARTY-NOTICES.md
+
+ENTRYPOINT ["/usr/local/bin/reeve-bt-entrypoint.sh"]

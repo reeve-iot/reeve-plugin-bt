@@ -1,0 +1,45 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended",
+    ":semanticCommits",
+    ":separateMultipleMajorReleases",
+    "github>reeve-iot/reeve:renovate-licenses"
+  ],
+  "dependencyDashboard": false,
+  "enabledManagers": [
+    "nuget",
+    "dockerfile",
+    "github-actions"
+  ],
+  "packageRules": [
+    {
+      "description": "Group the .NET packages into one pull request.",
+      "matchManagers": [
+        "nuget"
+      ],
+      "groupName": ".NET dependencies"
+    },
+    {
+      "description": "The Reeve SDK packages are moved by hand: a plugin built against an SDK newer than the host does not load.",
+      "matchPackageNames": [
+        "/^Reeve\\./"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "The .NET major version is moved by hand, together with the target framework and the adapter image's .NET images.",
+      "matchPackageNames": [
+        "Microsoft.Extensions.*",
+        "Microsoft.NET.*",
+        "!Microsoft.NET.Test.Sdk",
+        "System.*",
+        "mcr.microsoft.com/dotnet/**"
+      ],
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "enabled": false
+    }
+  ]
+}

@@ -1,0 +1,4 @@
+<Project>
+  <Import Project="$(MSBuildThisFileDirectory)tools/third-party-notices/ThirdPartyNotices.targets"
+          Condition="'$(ReeveThirdPartyNotices)' != ''" />
+</Project>

@@ -1,0 +1,104 @@
+{
+  "pluginTypeId": "bluetooth",
+  "displayName": "Bluetooth LE",
+  "description": "Connect Bluetooth Low Energy sensors and devices to Reeve through a local radio.",
+  "version": "REPLACED_BY_CI",
+  "dllAssetName": "Reeve.Plugins.Bluetooth.dll",
+  "sha256": "REPLACED_BY_CI",
+  "capabilities": [ "input" ],
+  "minBackendVersion": "1.0.0",
+  "permissions": [
+    { "code": "storage", "required": true },
+    { "code": "workloads.deploy", "required": true },
+    { "code": "workloads.command", "required": true }
+  ],
+  "deployment": {
+    "schemaVersion": 1,
+    "workloads": [
+      {
+        "id": "ble-adapter",
+        "displayName": "Bluetooth LE adapter",
+        "image": {
+          "ref": "ghcr.io/reeve-iot/reeve-plugin-bt/bluetooth-adapter",
+          "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+          "platforms": ["linux/amd64"]
+        },
+        "kind": "single-node",
+        "network": {
+          "hostNetwork": true
+        },
+        "privileges": {
+          "capabilities": ["NET_ADMIN", "NET_RAW", "NET_BIND_SERVICE"],
+          "runAsRoot": true
+        },
+        "volumes": [
+          {
+            "id": "bindkeys",
+            "mountPath": "/data",
+            "size": "64Mi",
+            "criticality": "recoverable",
+            "description": "The adapter's bindkey store. If it is lost, encrypted sensors stay undecoded until the plugin has handed their keys back.",
+            "accessMode": "rwo"
+          }
+        ],
+        "health": {
+          "mode": "adapter-session",
+          "heartbeatSeconds": 30
+        },
+        "extensions": { "reeve": { "protocol": { "version": "1", "minSupported": "1" } } },
+        "env": [
+          { "name": "REEVE_GATEWAY_URL", "from": "bootstrap:gatewayUrl" },
+          { "name": "REEVE_WORKLOAD_TOKEN", "from": "bootstrap:workloadToken" },
+          { "name": "REEVE_SPEC_HASH", "from": "bootstrap:specHash" },
+          { "name": "REEVE_INSTANCE_ID", "from": "bootstrap:instanceId" },
+          { "name": "Bluetooth__AdapterName", "from": "parameter:adapterName" },
+          { "name": "Bluetooth__MinRssiDbm", "from": "parameter:minRssiDbm" },
+          { "name": "Bluetooth__OfflineTimeoutMinutes", "from": "parameter:offlineTimeoutMinutes" },
+          { "name": "Bluetooth__RawAdvertisementLogging", "from": "parameter:rawAdvertisementLogging" },
+          { "name": "Bluetooth__BindkeyStorePath", "from": "literal:/data/bindkeys.dat" }
+        ],
+        "parameters": [
+          {
+            "name": "nodeSelector",
+            "type": "nodeSelector",
+            "displayName": "BLE node (optional)",
+            "description": "Kubernetes does not know which nodes carry a Bluetooth dongle: left empty, the adapter may land on any node, including one without a radio, where it reports Degraded. Leave it empty only when every schedulable node has a radio. Otherwise label the radio node(s) and set the selector (e.g. reeve-iot.dev/ble=true); pin to one node when the bindkey volume is node-local.",
+            "required": false
+          },
+          {
+            "name": "adapterName",
+            "type": "text",
+            "displayName": "Adapter",
+            "description": "BlueZ HCI adapter. 'auto' (default) picks the first available adapter, because the hciN index can change across restarts. Set a specific hciN (e.g. hci0) only to force a particular radio.",
+            "required": false,
+            "default": "auto"
+          },
+          {
+            "name": "minRssiDbm",
+            "type": "integer",
+            "displayName": "Minimum RSSI (dBm)",
+            "required": false,
+            "default": -100,
+            "hint": "Ignore advertisements weaker than this"
+          },
+          {
+            "name": "offlineTimeoutMinutes",
+            "type": "integer",
+            "displayName": "Offline timeout (min)",
+            "required": false,
+            "default": 10,
+            "hint": "Minutes without an advertisement before a device is marked offline"
+          },
+          {
+            "name": "rawAdvertisementLogging",
+            "type": "boolean",
+            "displayName": "Log raw advertisements",
+            "required": false,
+            "default": false,
+            "hint": "Log each device announcement and each device going offline, for debugging"
+          }
+        ]
+      }
+    ]
+  }
+}

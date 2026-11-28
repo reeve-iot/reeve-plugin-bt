@@ -1,0 +1,53 @@
+<Project>
+  <UsingTask TaskName="ReeveWriteThirdPartyNotices"
+             TaskFactory="RoslynCodeTaskFactory"
+             AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <Files ParameterType="Microsoft.Build.Framework.ITaskItem[]" Required="true" />
+      <Works ParameterType="Microsoft.Build.Framework.ITaskItem[]" />
+      <PackageLicences ParameterType="Microsoft.Build.Framework.ITaskItem[]" />
+      <PackageRoots ParameterType="System.String[]" />
+      <ExcludedPackagePrefixes ParameterType="System.String[]" />
+      <LicencesNeedingCopyright ParameterType="System.String[]" />
+      <LicenseTextDirectory ParameterType="System.String" Required="true" />
+      <Artefact ParameterType="System.String" Required="true" />
+      <OutputFile ParameterType="System.String" Required="true" />
+    </ParameterGroup>
+    <Task>
+      <Code Type="Class" Language="cs" Source="$(MSBuildThisFileDirectory)WriteThirdPartyNotices.cs" />
+    </Task>
+  </UsingTask>
+
+  <PropertyGroup>
+    <ReeveThirdPartyNoticesFile>$(IntermediateOutputPath)THIRD-PARTY-NOTICES.md</ReeveThirdPartyNoticesFile>
+    <ReeveThirdPartyNoticesArtefact Condition="'$(ReeveThirdPartyNoticesArtefact)' == ''">$(MSBuildProjectName)</ReeveThirdPartyNoticesArtefact>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ReeveThirdPartyPackageLicence Include="Tmds.DBus" License="MIT" LicenseFile="$(MSBuildThisFileDirectory)licenses/Tmds.DBus.txt" />
+  </ItemGroup>
+
+  <Target Name="ReevePublishThirdPartyNotices"
+          AfterTargets="ComputeResolvedFilesToPublishList"
+          Condition="'$(ReeveThirdPartyNotices)' == 'publish'">
+    <ItemGroup>
+      <_ReeveThirdPartyFile Include="@(ResolvedFileToPublish)" Condition="'%(ResolvedFileToPublish.NuGetPackageId)' != ''" />
+    </ItemGroup>
+
+    <ReeveWriteThirdPartyNotices Files="@(_ReeveThirdPartyFile)"
+                                 Works="@(ReeveThirdPartyWork)"
+                                 PackageLicences="@(ReeveThirdPartyPackageLicence)"
+                                 PackageRoots="$(NuGetPackageRoot)"
+                                 ExcludedPackagePrefixes="Reeve."
+                                 LicencesNeedingCopyright="MIT;BSD-2-Clause;BSD-3-Clause;ISC"
+                                 LicenseTextDirectory="$(MSBuildThisFileDirectory)licenses"
+                                 Artefact="$(ReeveThirdPartyNoticesArtefact)"
+                                 OutputFile="$(ReeveThirdPartyNoticesFile)" />
+
+    <ItemGroup>
+      <ResolvedFileToPublish Include="$(ReeveThirdPartyNoticesFile)"
+                             RelativePath="THIRD-PARTY-NOTICES.md"
+                             CopyToPublishDirectory="PreserveNewest" />
+    </ItemGroup>
+  </Target>
+</Project>
