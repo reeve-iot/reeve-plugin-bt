@@ -50,8 +50,9 @@ of the workload gateway, and the plugin tests use `Reeve.PluginAuthoring.TestKit
 
 ## Proposing a change
 
-Open a pull request against `main`. CI builds the solution, runs the tests, packs the plugin and builds the
-adapter image. Update the documentation and `CHANGELOG.md` in the same pull request when behaviour,
+Open a pull request against `main`. CI builds the solution and runs the tests on amd64 and arm64
+runners, builds the adapter image for both architectures, joins them into an OCI image index and packs the plugin
+against it. Update the documentation and `CHANGELOG.md` in the same pull request when behaviour,
 configuration or the manifest changes.
 
 The plugin and the adapter share a few wire literals, among them the `__adapterPubKey` and `__bleDiscovery` keys
