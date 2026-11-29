@@ -12,8 +12,9 @@ How to install, configure, upgrade and back up the Bluetooth LE integration.
 - Host networking, a root container and the capabilities `NET_ADMIN`, `NET_RAW` and `NET_BIND_SERVICE`. Host
   networking is needed because the kernel's Bluetooth HCI socket belongs to the host's network namespace.
 - Nodes that can pull `ghcr.io/reeve-iot/reeve-plugin-bt/bluetooth-adapter`. To pull through a mirror, copy the
-  whole multi-architecture index with every platform, so its digest stays unchanged (for example
-  `oras cp -r` or `skopeo copy --all`; copying one platform changes the digest), and add the registry to Reeve's `Mirrors` setting (see
+  whole multi-architecture index with every platform so that its digest stays unchanged (for example with
+  `oras cp` or `skopeo copy --all`; a copy of one platform has another digest), and add the registry to Reeve's
+  `Mirrors` setting (see
   [selection](https://github.com/reeve-iot/reeve/blob/main/docs/operations/workloads-configuration.md#selection)
   in the Reeve documentation).
 - A persistent volume for the bindkey store (see [Backup](#backup)).
