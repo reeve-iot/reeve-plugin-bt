@@ -22,9 +22,13 @@ env:
 
 jobs:
   test:
-    name: Build, test and pack
-    runs-on: ubuntu-latest
+    name: Build and test (${{ matrix.arch }})
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-dotnet@v6
@@ -34,21 +38,15 @@ jobs:
       - run: dotnet test ReevePluginBt.slnx -c Release --no-build --verbosity minimal
       - name: Test the OS notices script
         run: sh tools/third-party-notices/test-os-packages.sh
-      - name: Pack the plugin
-        run: |
-          set -euo pipefail
-          dotnet tool install Reeve.PluginDev --version "$PLUGINDEV_VERSION" --tool-path "$RUNNER_TEMP/reeve-tools"
-          "$RUNNER_TEMP/reeve-tools/reeve-plugindev" pack \
-            --project src/Reeve.Plugins.Bluetooth/Reeve.Plugins.Bluetooth.csproj \
-            --manifest reeve-plugin.json \
-            --out "$RUNNER_TEMP/pack-out" \
-            --version 0.0.0-ci \
-            --unsigned
 
   adapter-image:
-    name: Build the adapter image
-    runs-on: ubuntu-latest
+    name: Build the adapter image (${{ matrix.arch }})
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
     steps:
       - uses: actions/checkout@v7
       - uses: docker/setup-buildx-action@v4
@@ -56,9 +54,50 @@ jobs:
         with:
           context: .
           file: src/Reeve.Adapters.Bluetooth/Dockerfile
-          platforms: linux/amd64
+          platforms: linux/${{ matrix.arch }}
           provenance: false
           sbom: false
-          outputs: type=cacheonly
-          cache-from: type=gha,scope=bluetooth-adapter
-          cache-to: type=gha,scope=bluetooth-adapter,mode=max
+          outputs: type=oci,dest=${{ runner.temp }}/image/image.tar
+          cache-from: type=gha,scope=bluetooth-adapter-${{ matrix.arch }}
+          cache-to: type=gha,scope=bluetooth-adapter-${{ matrix.arch }},mode=max
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ci-adapter-image-${{ matrix.arch }}
+          path: ${{ runner.temp }}/image/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+  pack:
+    name: Pack the plugin
+    needs: [adapter-image]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: ci-adapter-image-*
+          path: images
+      - name: Assemble the image index
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          bash tools/image-index.sh reeve-plugin.json dist/image-index.json \
+            images/ci-adapter-image-amd64/image.tar images/ci-adapter-image-arm64/image.tar > dist/image-digest.txt
+      - name: Pack the plugin without a signature
+        run: |
+          set -euo pipefail
+          digest="$(cat dist/image-digest.txt)"
+          jq --arg digest "$digest" '.deployment.workloads[0].image.digest = $digest' \
+            reeve-plugin.json > "$RUNNER_TEMP/reeve-plugin.json"
+          dotnet tool install Reeve.PluginDev --version "$PLUGINDEV_VERSION" --tool-path "$RUNNER_TEMP/reeve-tools"
+          "$RUNNER_TEMP/reeve-tools/reeve-plugindev" pack \
+            --project src/Reeve.Plugins.Bluetooth/Reeve.Plugins.Bluetooth.csproj \
+            --manifest "$RUNNER_TEMP/reeve-plugin.json" \
+            --out "$RUNNER_TEMP/pack-out" \
+            --version 0.0.0-ci \
+            --unsigned

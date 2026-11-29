@@ -28,11 +28,13 @@ jobs:
     uses: ./.github/workflows/ci.yml
 
   build-adapter-image:
-    name: Build the adapter image
-    runs-on: ubuntu-latest
+    name: Build the adapter image (${{ matrix.arch }})
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
     timeout-minutes: 45
-    outputs:
-      digest: ${{ steps.digest.outputs.digest }}
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
     steps:
       - uses: actions/checkout@v7
       - uses: docker/setup-buildx-action@v4
@@ -45,31 +47,19 @@ jobs:
             org.opencontainers.image.description=Sidecar that drives a Bluetooth LE radio for the Reeve Bluetooth plugin
             org.opencontainers.image.licenses=MIT
       - uses: docker/build-push-action@v7
-        id: build
         with:
           context: .
           file: src/Reeve.Adapters.Bluetooth/Dockerfile
-          platforms: linux/amd64
+          platforms: linux/${{ matrix.arch }}
           provenance: false
           sbom: false
           labels: ${{ steps.meta.outputs.labels }}
-          outputs: type=oci,dest=${{ runner.temp }}/adapter-image,tar=false
+          outputs: type=oci,dest=${{ runner.temp }}/image/image.tar
           no-cache: true
-      - name: Record the digest
-        id: digest
-        env:
-          DIGEST: ${{ steps.build.outputs.digest }}
-        run: |
-          set -euo pipefail
-          case "$DIGEST" in
-            sha256:*) ;;
-            *) echo "the build reported no image digest"; exit 1 ;;
-          esac
-          echo "digest=$DIGEST" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v7
         with:
-          name: adapter-image
-          path: ${{ runner.temp }}/adapter-image/
+          name: adapter-image-${{ matrix.arch }}
+          path: ${{ runner.temp }}/image/
           if-no-files-found: error
           retention-days: 7
           compression-level: 0
@@ -79,10 +69,11 @@ jobs:
     needs: build-adapter-image
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    outputs:
+      digest: ${{ steps.index.outputs.digest }}
     env:
       REEVE_PLUGIN_SIGNING_KEY: ${{ secrets.REEVE_PLUGIN_SIGNING_KEY }}
       REEVE_PUBLISHER_KEY: cBRVRW8USjsP1GEff8x7fynepDJlyamt4Y05VY2//I8=
-      ADAPTER_DIGEST: ${{ needs.build-adapter-image.outputs.digest }}
     steps:
       - name: Check the signing key
         run: |
@@ -95,7 +86,20 @@ jobs:
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: ${{ env.DOTNET_VERSION }}
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: adapter-image-*
+          path: images
+      - name: Assemble the image index
+        id: index
+        run: |
+          set -euo pipefail
+          digest="$(bash tools/image-index.sh reeve-plugin.json "$RUNNER_TEMP/image-index.json" \
+            images/adapter-image-amd64/image.tar images/adapter-image-arm64/image.tar)"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
       - name: Pack and sign
+        env:
+          ADAPTER_DIGEST: ${{ steps.index.outputs.digest }}
         run: |
           set -euo pipefail
           version="${GITHUB_REF_NAME#v}"
@@ -115,7 +119,8 @@ jobs:
           jq -e '(.builds | length > 0 and all(has("signature"))) and .signedBy == "reeve"' pack-out/reeve-plugin.json > /dev/null \
             || { echo "the packed manifest is not signed"; exit 1; }
           jq -e --arg digest "$ADAPTER_DIGEST" '.deployment.workloads[0].image.digest == $digest' pack-out/reeve-plugin.json > /dev/null \
-            || { echo "the packed manifest does not carry the adapter image digest"; exit 1; }
+            || { echo "the packed manifest does not carry the adapter image index digest"; exit 1; }
+          cp "$RUNNER_TEMP/image-index.json" pack-out/
           cat pack-out/reeve-plugin.json
       - uses: actions/upload-artifact@v7
         with:
@@ -123,6 +128,7 @@ jobs:
           path: |
             pack-out/reeve-plugin.json
             pack-out/layer.tar
+            pack-out/image-index.json
           if-no-files-found: error
           retention-days: 7
 
@@ -153,19 +159,19 @@ jobs:
 
   publish:
     name: Publish to ghcr.io
-    needs: [ci, build-adapter-image, pack-plugin, build-notes]
+    needs: [ci, pack-plugin, build-notes]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
       contents: read
       packages: write
     env:
-      ADAPTER_DIGEST: ${{ needs.build-adapter-image.outputs.digest }}
+      ADAPTER_DIGEST: ${{ needs.pack-plugin.outputs.digest }}
     steps:
       - uses: actions/download-artifact@v8
         with:
-          name: adapter-image
-          path: adapter-image
+          pattern: adapter-image-*
+          path: images
       - uses: actions/download-artifact@v8
         with:
           name: plugin
@@ -190,9 +196,23 @@ jobs:
             echo "$PLUGIN_ARTIFACT:$version is already published; release a new patch version instead"
             exit 1
           fi
-          "$oras" cp --from-oci-layout "adapter-image@$ADAPTER_DIGEST" "$ADAPTER_IMAGE:$version,$minor,$major"
-          pushed="$("$oras" manifest fetch --descriptor "$ADAPTER_IMAGE:$version" | jq -r .digest)"
-          [ "$pushed" = "$ADAPTER_DIGEST" ] || { echo "the registry holds $pushed, the plugin names $ADAPTER_DIGEST"; exit 1; }
+          [ "sha256:$(sha256sum plugin/image-index.json | cut -d' ' -f1)" = "$ADAPTER_DIGEST" ] \
+            || { echo "plugin/image-index.json is not the index the plugin names"; exit 1; }
+          for arch in amd64 arm64; do
+            layout="images/adapter-image-$arch/layout"
+            mkdir -p "$layout"
+            tar -xf "images/adapter-image-$arch/image.tar" -C "$layout"
+            arch_digest="$(jq -r --arg arch "$arch" '.manifests[] | select(.platform.architecture == $arch) | .digest' plugin/image-index.json)"
+            [ "$(jq -r '.manifests[0].digest' "$layout/index.json")" = "$arch_digest" ] \
+              || { echo "the $arch image is not the one the index lists"; exit 1; }
+            "$oras" cp --from-oci-layout "$layout@$arch_digest" "$ADAPTER_IMAGE"
+          done
+          "$oras" manifest push --media-type application/vnd.oci.image.index.v1+json \
+            "$ADAPTER_IMAGE:$version,$minor,$major" plugin/image-index.json
+          for tag in "$version" "$minor" "$major"; do
+            pushed="$("$oras" resolve "$ADAPTER_IMAGE:$tag")"
+            [ "$pushed" = "$ADAPTER_DIGEST" ] || { echo "the registry holds $pushed for $tag, the plugin names $ADAPTER_DIGEST"; exit 1; }
+          done
           cd plugin
           "$oras" push "$PLUGIN_ARTIFACT:$version" \
             --annotation org.opencontainers.image.source=https://github.com/reeve-iot/reeve-plugin-bt \
@@ -202,13 +222,13 @@ jobs:
 
   release:
     name: GitHub Release
-    needs: [build-adapter-image, publish]
+    needs: [pack-plugin, publish]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: write
     env:
-      ADAPTER_DIGEST: ${{ needs.build-adapter-image.outputs.digest }}
+      ADAPTER_DIGEST: ${{ needs.pack-plugin.outputs.digest }}
     steps:
       - name: Check that both packages pull anonymously
         run: |
