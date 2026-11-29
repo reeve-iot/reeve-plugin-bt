@@ -6,13 +6,15 @@ How to install, configure, upgrade and back up the Bluetooth LE integration.
 
 - Reeve 1.0.0 or later. The plugin's floor is the `minBackendVersion` in `reeve-plugin.json`. The plugin needs
   the permissions `storage`, `workloads.deploy` and `workloads.command`.
-- An x86-64 (`linux/amd64`) node with a working BLE radio, built in or a USB dongle (`hciconfig` lists it as an
+- A 64-bit Linux node (`linux/amd64` or `linux/arm64`) with a working BLE radio, built in or a USB dongle (`hciconfig` lists it as an
   `hciN`). The adapter runs its own BlueZ inside the container, so the host needs no `bluetoothd` and no D-Bus
   mount. No other `bluetoothd` may be bound to the same radio; the symptom is `l2cap EADDRINUSE`.
 - Host networking, a root container and the capabilities `NET_ADMIN`, `NET_RAW` and `NET_BIND_SERVICE`. Host
   networking is needed because the kernel's Bluetooth HCI socket belongs to the host's network namespace.
 - Nodes that can pull `ghcr.io/reeve-iot/reeve-plugin-bt/bluetooth-adapter`. To pull through a mirror, copy the
-  image with its digest unchanged and add the registry to Reeve's `Mirrors` setting (see
+  whole multi-architecture index with every platform so that its digest stays unchanged (for example with
+  `oras cp` or `skopeo copy --all`; a copy of one platform has another digest), and add the registry to Reeve's
+  `Mirrors` setting (see
   [selection](https://github.com/reeve-iot/reeve/blob/main/docs/operations/workloads-configuration.md#selection)
   in the Reeve documentation).
 - A persistent volume for the bindkey store (see [Backup](#backup)).
@@ -25,7 +27,7 @@ Reeve deploys and reconciles it, issuing the adapter's gateway credentials per i
 
 | Property | Value |
 |---|---|
-| Workload | `ble-adapter`, kind `single-node`, image platform `linux/amd64` |
+| Workload | `ble-adapter`, kind `single-node`, image platforms `linux/amd64` and `linux/arm64` |
 | Network | `hostNetwork: true` |
 | Privileges | capabilities `NET_ADMIN`, `NET_RAW`, `NET_BIND_SERVICE`; `runAsRoot: true` |
 | Volume | `bindkeys`, 64Mi, mounted at `/data`, criticality `recoverable` |

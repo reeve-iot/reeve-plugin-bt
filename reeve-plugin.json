@@ -21,7 +21,7 @@
         "image": {
           "ref": "ghcr.io/reeve-iot/reeve-plugin-bt/bluetooth-adapter",
           "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
-          "platforms": ["linux/amd64"]
+          "platforms": ["linux/amd64", "linux/arm64"]
         },
         "kind": "single-node",
         "network": {

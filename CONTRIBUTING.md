@@ -50,8 +50,9 @@ of the workload gateway, and the plugin tests use `Reeve.PluginAuthoring.TestKit
 
 ## Proposing a change
 
-Open a pull request against `main`. CI builds the solution, runs the tests, packs the plugin and builds the
-adapter image. Update the documentation and `CHANGELOG.md` in the same pull request when behaviour,
+Open a pull request against `main`. CI builds the solution and runs the tests on amd64 and arm64
+runners, builds the adapter image for both architectures, joins them into an OCI image index and packs the plugin
+against it. Update the documentation and `CHANGELOG.md` in the same pull request when behaviour,
 configuration or the manifest changes.
 
 The plugin and the adapter share a few wire literals, among them the `__adapterPubKey` and `__bleDiscovery` keys
@@ -64,11 +65,13 @@ A release is a `vX.Y.Z` tag on `main`, with a matching `## [X.Y.Z]` section in `
 the adapter are released together under that tag. The Release workflow:
 
 1. runs CI;
-2. builds the adapter image and records its manifest digest;
-3. stamps that digest into the plugin manifest, packs the plugin and signs it with the `REEVE_PLUGIN_SIGNING_KEY`
+2. builds the adapter image natively on an amd64 and an arm64 runner, joins the two images into one OCI image
+   index with `tools/image-index.sh` and records the index digest;
+3. stamps that index digest into the plugin manifest, packs the plugin and signs it with the `REEVE_PLUGIN_SIGNING_KEY`
    secret (an Ed25519 key in PEM form, signer label `reeve`), refusing a key that is not the official publisher
    key Reeve trusts;
-4. pushes the image to `ghcr.io/reeve-iot/reeve-plugin-bt/bluetooth-adapter` (tags `X.Y.Z`, `X.Y` and `X`) and
+4. pushes each architecture's image by digest and the index to
+   `ghcr.io/reeve-iot/reeve-plugin-bt/bluetooth-adapter` (tags `X.Y.Z`, `X.Y` and `X`, all on the index) and
    the plugin to `ghcr.io/reeve-iot/reeve-plugin-bt:X.Y.Z`, refusing a version that is already published;
 5. checks that both packages pull anonymously, then creates the GitHub Release from the CHANGELOG section.
 
