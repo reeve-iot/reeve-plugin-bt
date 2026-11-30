@@ -75,7 +75,7 @@ public sealed class BluetoothScanSupervisionTests : IAsyncDisposable
         await AsyncWait.UntilAsync(
             () => Radio(gateway).Any(r => r.Status == BluetoothRadioHealth.Degraded && r.LastError == "the Bluetooth adapter disappeared from BlueZ"),
             "a lost scan sends no state frames, so it must reach the plugin as its own frame");
-        Radio(gateway).Should().OnlyContain(r => r.InstanceId == _instance.ToString());
+        Radio(gateway).Should().NotBeEmpty().And.OnlyContain(r => r.InstanceId == _instance.ToString());
 
         var data = gateway.Recorder.Frames.ToList();
         data.FindIndex(f => f.Type == SessionFrameType.Snapshot).Should().BeLessThan(
@@ -126,7 +126,7 @@ public sealed class BluetoothScanSupervisionTests : IAsyncDisposable
         var firstOnline = Radio(gateway).FindIndex(r => r.Status == BluetoothRadioHealth.Online);
 
         await AsyncWait.UntilAsync(() => Radio(gateway).Count > firstOnline + 2, "the radio state is repeated on the health interval");
-        Radio(gateway).Skip(firstOnline).Should().OnlyContain(r => r.Status == BluetoothRadioHealth.Online && r.LastError == null);
+        Radio(gateway).Skip(firstOnline).Should().NotBeEmpty().And.OnlyContain(r => r.Status == BluetoothRadioHealth.Online && r.LastError == null);
     }
 
     [Fact]
@@ -139,7 +139,7 @@ public sealed class BluetoothScanSupervisionTests : IAsyncDisposable
         await AsyncWait.UntilAsync(
             () => Health(gateway).Count >= 3,
             "health keeps being published while the first discovery start is pending");
-        Health(gateway).Should().OnlyContain(
+        Health(gateway).Should().NotBeEmpty().And.OnlyContain(
             h => h.Status == AdapterStatus.Degraded && h.LastErrorMessage == BluetoothWorker.DiscoveryStartingReason,
             "an adapter whose first discovery start has not returned is not scanning yet");
 
