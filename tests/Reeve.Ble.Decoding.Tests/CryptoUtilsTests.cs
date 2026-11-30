@@ -1,5 +1,5 @@
 using System.Security.Cryptography;
-using FluentAssertions;
+using AwesomeAssertions;
 using Xunit;
 
 namespace Reeve.Ble.Decoding.Tests;

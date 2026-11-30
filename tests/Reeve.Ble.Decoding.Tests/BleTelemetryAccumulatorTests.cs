@@ -1,5 +1,5 @@
 using System.Collections.Concurrent;
-using FluentAssertions;
+using AwesomeAssertions;
 using Xunit;
 
 namespace Reeve.Ble.Decoding.Tests;
@@ -117,7 +117,7 @@ public class BleTelemetryAccumulatorTests
             }
         });
 
-        results.Should().OnlyContain(m =>
+        results.Should().NotBeEmpty().And.OnlyContain(m =>
             m.Telemetry.ContainsKey("temperature") &&
             m.Telemetry.ContainsKey("humidity") &&
             m.Telemetry.ContainsKey("battery"));
