@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.Adapters.Protocol;
 using Reeve.Ble.Decoding;
@@ -203,7 +203,7 @@ public class BleDeviceTableTests
         var afterInterval = Hear(table, Temperature(Sensor, counter: 30));
 
         first!.Value.Publish.Should().BeTrue();
-        repeats.Should().OnlyContain(h => !h.Publish, "an advertisement that changes no reading is not a new state");
+        repeats.Should().NotBeEmpty().And.OnlyContain(h => !h.Publish, "an advertisement that changes no reading is not a new state");
         afterInterval!.Value.Publish.Should().BeTrue("an unchanged reading is still re-asserted periodically so the device stays fresh");
     }
 

@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Adapters.Bluetooth;
 using Xunit;
 
