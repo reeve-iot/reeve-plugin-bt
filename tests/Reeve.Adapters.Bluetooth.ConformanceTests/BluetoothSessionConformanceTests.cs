@@ -1,7 +1,7 @@
 using System.Diagnostics.Metrics;
 using System.Text;
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
@@ -264,7 +264,7 @@ public sealed class SessionConformanceScenario : IAsyncLifetime
         ConfigureCorrelationId, RemoveCorrelationId, UnknownKindCorrelationId
     };
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         var options = Options.Create(new BluetoothAdapterOptions
         {
@@ -329,7 +329,7 @@ public sealed class SessionConformanceScenario : IAsyncLifetime
             HasData(1, SessionDataKinds.Discovered) && HasData(1, SessionDataKinds.State));
     }
 
-    public async Task DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
         try
         {

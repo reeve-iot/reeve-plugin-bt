@@ -6,7 +6,7 @@ using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Adapters.Protocol;
 using Reeve.Adapters.Protocol.Session.Client;
-using FluentAssertions;
+using AwesomeAssertions;
 using Xunit;
 using Reeve.Ble.Decoding;
 

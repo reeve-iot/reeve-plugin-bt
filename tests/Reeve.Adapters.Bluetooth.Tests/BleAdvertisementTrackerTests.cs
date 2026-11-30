@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Linux.Bluetooth;
 using Tmds.DBus;
 using Xunit;
