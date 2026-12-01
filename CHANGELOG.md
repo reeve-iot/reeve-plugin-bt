@@ -64,9 +64,9 @@ Not to be released before the hardware test below has passed.
 - The adapter talks to BlueZ through `Tmds.DBus.Protocol`, with proxies generated at build time from
   `src/Reeve.Adapters.Bluetooth/BlueZ/bluez.xml`, instead of `Linux.Bluetooth` (a preview built on Tmds.DBus 0.92,
   which generates its proxies at run time). A dropped D-Bus connection now counts as a lost scan and is re-armed.
-- Telemetry values are widened to `int`, `long` or `double` before they are published. Without the reflection
-  fallback a Native AOT binary lacks, a `short`, `ushort` or `uint` (the RSSI in discovery metadata, MiBeacon
-  illuminance and conductivity) failed to serialise.
+- Built against the Reeve 1.2.0 SDK. The plugin needs Reeve 1.2.0 or later (`minBackendVersion` 1.2.0), whose
+  `Reeve.Adapters.Protocol` serialises every .NET numeric primitive in the Native AOT adapter, so decoder values
+  such as MiBeacon illuminance and conductivity are published with their own type.
 
 ### Fixed
 

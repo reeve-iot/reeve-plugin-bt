@@ -8,7 +8,7 @@
     <LangVersion>latest</LangVersion>
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
 
-    <ReeveSdkVersion>1.1.0</ReeveSdkVersion>
+    <ReeveSdkVersion>1.2.0</ReeveSdkVersion>
 
     <ReeveTestKitVersion>1.1.0</ReeveTestKitVersion>
 

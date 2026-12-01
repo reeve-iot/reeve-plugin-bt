@@ -36,8 +36,7 @@ supports; `minBackendVersion` in `reeve-plugin.json` states that floor and `PLUG
 with the pin. The adapter is published as Native AOT and talks to BlueZ through `Tmds.DBus.Protocol`, with proxies
 generated at build time from `src/Reeve.Adapters.Bluetooth/BlueZ/bluez.xml`; a D-Bus library that builds proxies at run
 time cannot be used, and a bump of `Tmds.DBus.Protocol` needs a run against a real radio. Plugin and adapter build with
-the trim and AOT analyzers, so serialize through a `JsonSerializerContext`, never the reflection overloads, and widen
-adapter telemetry with `ProtocolValues` before it is published. Keep `<EnableDynamicLoading>true</EnableDynamicLoading>` on
+the trim and AOT analyzers, so serialize through a `JsonSerializerContext`, never the reflection overloads. Keep `<EnableDynamicLoading>true</EnableDynamicLoading>` on
 the plugin project.
 
 ## Engineering principles
