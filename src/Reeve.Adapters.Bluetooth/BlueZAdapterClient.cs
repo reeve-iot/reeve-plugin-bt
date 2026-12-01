@@ -54,7 +54,10 @@ public class BlueZAdapterClient : IBluetoothAdapterClient, IDisposable
             session.Track(await objectManager.WatchInterfacesAddedAsync(
                 added => OnInterfacesAdded(armed, added.Object.ToString(), added.Interfaces), emitOnCapturedContext: false));
 
-            await adapter.SetPoweredAsync(true);
+            if (!await adapter.GetPoweredAsync())
+            {
+                await adapter.SetPoweredAsync(true);
+            }
 
             await adapter.SetDiscoveryFilterAsync(new Dictionary<string, VariantValue>
             {

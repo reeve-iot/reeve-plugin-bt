@@ -66,6 +66,8 @@ ENV=(-e REEVE_GATEWAY_URL=ws://127.0.0.1:9/workloads/gw/ws/workloads/test -e REE
 
 check "reeve-plugin.json declares the bundled stack's capabilities and no others" \
   test "$BUNDLED_MASK" = "$BLUEZ_MASK"
+check "a runtime that sets no user starts the image as uid 65532, as runAsNonRoot needs" \
+  test "$(docker run --rm --label "$LABEL" --entrypoint id "$IMAGE" -u)" = 65532
 
 # --- Helpers ---
 wait_for_log() { # container, pattern, seconds
@@ -183,6 +185,13 @@ reeve_fs_group() { # volume: what Reeve does to a volume of a workload that decl
   docker run --rm --label "$LABEL" --user 0 --entrypoint sh -v "$1:/data" "$IMAGE" -c "$FS_GROUP_HELPER" sh "$HOST_FSGROUP" /data
 }
 
+logged() { docker logs "$1" 2>&1 | grep -F -- "$2" >/dev/null; } # container, fixed string
+
+landlock_on() { # container: the entrypoint confined the adapter with Landlock (or the run allows a kernel without)
+  if docker logs "$1" 2>&1 | grep -- "Landlock on" >/dev/null; then return 0; fi
+  [ "${REEVE_BT_TEST_ALLOW_NO_LANDLOCK:-}" = 1 ] && echo "     (this kernel offers no Landlock; allowed by REEVE_BT_TEST_ALLOW_NO_LANDLOCK)"
+}
+
 PROBE_MOUNT=(-v "$HERE/dbus_probe.py:/usr/local/lib/dbus_probe.py:ro")
 FAKE_BLUETOOTHD=(-v "$HERE/dbus_probe.py:/usr/libexec/bluetooth/bluetoothd:ro")
 PRIVATE_BUS=unix:path=/run/reeve-dbus/system_bus_socket
@@ -191,9 +200,12 @@ echo "# bluezSource=bundled under the privileges of reeve-plugin.json"
 docker volume create --label "$LABEL" "reeve-bt-test-bundled-$$" >/dev/null
 bundled=$(docker run -d --label "$LABEL" "${BUNDLED_RUN[@]}" "${ENV[@]}" -e REEVE_BT_BLUEZ_SOURCE=bundled \
   "${FAKE_BLUETOOTHD[@]}" "${PROBE_MOUNT[@]}" -v "reeve-bt-test-bundled-$$:/data" "$PROBE")
-check "the adapter reaches org.bluez over the private bus" wait_for_log "$bundled" "No Bluetooth adapter found" 60
+check "the adapter starts discovery through the private bus" wait_for_log "$bundled" "Started Bluetooth LE discovery on /org/bluez/hci0" 60
 check "bluetoothd owns org.bluez on the private bus" wait_for_log "$bundled" "owns org.bluez" 5
 check "bluetoothd answered the adapter" wait_for_log "$bundled" "call org.freedesktop.DBus.ObjectManager.GetManagedObjects" 5
+check "the adapter leaves a powered radio's properties alone" \
+  bash -c "! docker logs '$bundled' 2>&1 | grep -q 'org.freedesktop.DBus.Properties.Set '"
+check "Landlock confines the adapter and dbus-daemon" landlock_on "$bundled"
 check "bluetoothd runs without --experimental" bash -c "! docker exec '$bundled' sh -c 'cat /proc/[0-9]*/cmdline 2>/dev/null | tr \"\\0\" \" \"' | grep -q -- --experimental"
 table=$(procs "$bundled")
 echo "$table" | sed 's/^/     /'
@@ -226,6 +238,26 @@ check "the adapter keeps running across a bluetoothd restart" test "$(awk '$1 ==
 check "bluetoothd takes org.bluez again after a restart" \
   test "$(docker logs "$bundled" 2>&1 | grep -c 'owns org.bluez')" -ge 2
 
+echo "# A compromised adapter under the privileges of reeve-plugin.json"
+compromised=$(docker run -d --label "$LABEL" "${BUNDLED_RUN[@]}" "${ENV[@]}" -e REEVE_BT_BLUEZ_SOURCE=bundled \
+  "${FAKE_BLUETOOTHD[@]}" -v "$HERE/compromised-adapter.sh:/app/Reeve.Adapters.Bluetooth:ro" \
+  -v "reeve-bt-test-bundled-$$:/data" "$PROBE")
+check "the compromised adapter ran its attempts" wait_for_log "$compromised" "compromised-adapter] done" 30
+if landlock_on "$compromised" && ! docker logs "$compromised" 2>&1 | grep -- "Landlock on" >/dev/null; then
+  echo "     (attempts not checked without Landlock)"
+else
+  for attempt in "write the sleep the restart loop runs" "write the entrypoint" "write a library bluetoothd loads" \
+    "create /etc/ld.so.preload" "rename a directory in /" "write bluetoothd's state"; do
+    check "a compromised adapter may not $attempt" logged "$compromised" "] denied: $attempt"
+  done
+fi
+for attempt in "write the bindkey store's directory" "write /tmp"; do
+  check "the adapter may still $attempt" logged "$compromised" "] ALLOWED: $attempt"
+done
+table=$(procs "$compromised")
+check "the stand-in ran as PID 1 with the adapter's privileges" \
+  test "$(awk '$1 == 1 { print $4, $8, $9, $12 }' <<<"$table")" = "0,0,0,0 $NONE $NONE 1"
+
 echo "# bluezSource=host under the privileges of reeve-plugin.host.json"
 mkdir -p "$TMP/hostbus"
 chmod 0755 "$TMP" "$TMP/hostbus"
@@ -244,25 +276,33 @@ hostbus=$(docker run -d --label "$LABEL" --user 0 --entrypoint sh -v "$TMP/hostb
     exec python3 /usr/local/lib/dbus_probe.py fake-bluez')
 check "the stand-in host bus is up with org.bluez" wait_for_log "$hostbus" "owns org.bluez" 20
 HOST_BUS=unix:path=/hostbus/system_bus_socket
-check "the host policy file lets uid 65532 call org.bluez" test "$(dbus_probe "$hostbus" 65532 "$HOST_BUS" call-bluez)" = 0
-check "another local user may not call org.bluez" test "$(dbus_probe "$hostbus" 65531 "$HOST_BUS" call-bluez)" = 3
+HCI0=/org/bluez/hci0
+check "BlueZ's own policy lets any local user call org.bluez (the file narrows uid 65532 only)" \
+  test "$(dbus_probe "$hostbus" 65531 "$HOST_BUS" call-bluez)" = 0
 check "dbus-daemon refuses a uid the host does not know, hence the documented host user" \
   test "$(dbus_probe "$hostbus" 65530 "$HOST_BUS" call-bluez)" = 4
-check "the host policy file does not let uid 65532 register an agent" \
-  test "$(dbus_probe "$hostbus" 65532 "$HOST_BUS" call-bluez org.bluez.AgentManager1 RegisterAgent)" = 3
-check "the host policy file does not let uid 65532 own org.bluez" \
-  test "$(dbus_probe "$hostbus" 65532 "$HOST_BUS" request-name org.bluez)" = 3
+check "uid 65532 may list BlueZ's objects" test "$(dbus_probe "$hostbus" 65532 "$HOST_BUS" call-bluez)" = 0
+check "uid 65532 may start discovery" \
+  test "$(dbus_probe "$hostbus" 65532 "$HOST_BUS" call-bluez org.bluez.Adapter1 StartDiscovery $HCI0)" = 0
+for denied in "org.freedesktop.DBus.Properties Set $HCI0" "org.bluez.Adapter1 RemoveDevice $HCI0" \
+  "org.bluez.Device1 Pair $HCI0/dev_00_00_5E_00_53_01" "org.bluez.Device1 Connect $HCI0/dev_00_00_5E_00_53_01" \
+  "org.bluez.AgentManager1 RegisterAgent /org/bluez" "org.bluez.ProfileManager1 RegisterProfile /org/bluez"; do
+  # shellcheck disable=SC2086 # interface, member and path
+  check "uid 65532 may not call ${denied% *}" test "$(dbus_probe "$hostbus" 65532 "$HOST_BUS" call-bluez $denied)" = 3
+done
+check "uid 65532 may not own org.bluez" test "$(dbus_probe "$hostbus" 65532 "$HOST_BUS" request-name org.bluez)" = 3
 
 docker volume create --label "$LABEL" "reeve-bt-test-host-$$" >/dev/null
 reeve_fs_group "reeve-bt-test-host-$$"
 host=$(docker run -d --label "$LABEL" "${HOST_RUN[@]}" "${ENV[@]}" -e REEVE_BT_BLUEZ_SOURCE=host \
   -e REEVE_BT_HOST_DBUS_DIR=/var/run/dbus -v "$TMP/hostbus:/var/run/dbus:ro" -v "reeve-bt-test-host-$$:/data" "$PROBE")
-check "the adapter reaches the host's org.bluez as uid 65532" wait_for_log "$host" "No Bluetooth adapter found" 60
+check "the adapter starts discovery through the host's bus as uid 65532" wait_for_log "$host" "Started Bluetooth LE discovery on /org/bluez/hci0" 60
 check "the host's bluetoothd answered the adapter" \
   bash -c "docker logs '$hostbus' 2>&1 | grep -c 'GetManagedObjects' | awk '\$1 >= 2 { ok = 1 } END { exit !ok }'"
 table=$(procs "$host")
 echo "$table" | sed 's/^/     /'
 check "the adapter is the only process in the container" test "$(grep -c . <<<"$table")" = 1
+check "Landlock confines the adapter" landlock_on "$host"
 expect_procs "$table" "$ADAPTER_PROC" 1 uid=65532,65532,65532,65532 gid=65532,65532,65532,65532 \
   inh=$NONE prm=$NONE eff=$NONE bnd=$NONE amb=$NONE nnp=1
 check "the bindkey master key belongs to uid 65532, readable by it only" \
@@ -278,7 +318,7 @@ key_sum=$(legacy_store "reeve-bt-test-legacy-$$" | awk '{ print $1 }')
 reeve_fs_group "reeve-bt-test-legacy-$$"
 legacy=$(docker run -d --label "$LABEL" "${HOST_RUN[@]}" "${ENV[@]}" -e REEVE_BT_BLUEZ_SOURCE=host \
   -v "$TMP/hostbus:/var/run/dbus:ro" -v "reeve-bt-test-legacy-$$:/data" "$PROBE")
-check "the adapter starts on a root-owned store given to its group" wait_for_log "$legacy" "No Bluetooth adapter found" 60
+check "the adapter starts on a root-owned store given to its group" wait_for_log "$legacy" "Started Bluetooth LE discovery on /org/bluez/hci0" 60
 check "the master key is rewritten as the adapter's own, readable by it only" \
   test "$(docker exec "$legacy" stat -c '%u %a' /data/bindkeys.dat.key /data/bindkeys.dat | sort -u)" = "65532 600"
 check "the master key keeps its content" \

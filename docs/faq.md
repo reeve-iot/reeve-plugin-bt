@@ -22,7 +22,9 @@ adapter, and that the bindkey volume is mounted writable at `/data`.
 A store the adapter cannot read also stops it at start (`UnauthorizedAccessException` on `bindkeys.dat` or
 `bindkeys.dat.key`), rather than loading empty and overwriting the keys later. In the host BlueZ variant that
 means the volume was not handed to group 65532: Reeve does that for `privileges.fsGroup`; a volume prepared by
-hand needs `chgrp -R 65532` and `chmod -R g+rwX` on it.
+hand needs `chgrp -R 65532` and `chmod -R g+rwX` on it. In the bundled variant it means the store came from the
+host BlueZ variant, which leaves it to uid 65532; give both files back to root with `chown 0:0`, from outside the
+adapter's container, whose root may not change owners (see [Host BlueZ](operations/README.md#host-bluez)).
 
 ### The entrypoint refuses to start (exit code 78)
 
@@ -50,8 +52,10 @@ variant with host networking and `NET_ADMIN`, `NET_RAW` and `NET_BIND_SERVICE`.
 
 The adapter's log shows `AccessDenied`, a refused or reset D-Bus connection, or `ServiceUnknown` for `org.bluez`.
 
-- `AccessDenied`: the host's D-Bus policy does not let uid 65532 call `org.bluez`. Install
-  `deploy/host-bluez/reeve-bluetooth.conf` in `/etc/dbus-1/system.d/` and reload the bus.
+- `AccessDenied` on `Properties.Set`: the host's radio is off, and uid 65532 may not power it. Power it on the
+  host (`bluetoothctl power on`, or `AutoEnable=true` in `/etc/bluetooth/main.conf`).
+- `AccessDenied` on another call: the host's D-Bus policy is stricter than BlueZ's own and does not let uid 65532
+  scan. Install `deploy/host-bluez/reeve-bluetooth.conf` in `/etc/dbus-1/system.d/` and reload the bus.
 - A refused or reset connection: the host has no user with uid 65532, and `dbus-daemon` refuses uids it does not
   know. Create one (see [Host BlueZ](operations/README.md#host-bluez)). With Kubernetes user namespaces
   (`security.userNamespace`) the bus sees another uid; turn them off for the adapter.

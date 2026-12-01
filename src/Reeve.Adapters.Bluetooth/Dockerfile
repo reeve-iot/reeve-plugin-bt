@@ -42,8 +42,12 @@ RUN --mount=type=bind,source=tools/third-party-notices/os-packages.sh,target=/tm
 # reeve (65532) is the user of the host variant (reeve-plugin.host.json), which runs the whole container without
 # root. The bundled variant starts the container as root and narrows each process's capabilities instead; see the
 # entrypoint.
+# The image's machine id (/etc/machine-id, which the dbus package links /var/lib/dbus/machine-id to) is fixed at
+# build time, so every container of the image shares it and the entrypoint writes nothing under /etc. Only the
+# private bus reads it.
 RUN groupadd --system --gid 65532 reeve \
-    && useradd --system --uid 65532 --gid 65532 --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin reeve
+    && useradd --system --uid 65532 --gid 65532 --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin reeve \
+    && dbus-uuidgen --ensure=/etc/machine-id
 
 COPY src/Reeve.Adapters.Bluetooth/docker/reeve-dbus-system.conf /etc/reeve-dbus/system.conf
 COPY src/Reeve.Adapters.Bluetooth/docker/entrypoint.sh /usr/local/bin/reeve-bt-entrypoint.sh

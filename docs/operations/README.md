@@ -82,21 +82,24 @@ manifest fixes `Bluetooth__BindkeyStorePath` to `/data/bindkeys.dat` and `REEVE_
 
 ## Privileges
 
-What runs in the adapter's container, as which user and with which capabilities. Every process runs with
-`no_new_privs`, so none can gain a capability it does not hold.
+What runs in the adapter's container, as which user, with which capabilities and where it may write. Every process
+runs with `no_new_privs`, so executing another program never gives it more capabilities than it holds.
 
-| Variant | Process | User | Capabilities |
-|---|---|---|---|
-| Bundled BlueZ | `bluetoothd` and the loop that restarts it | root (uid 0) | `NET_ADMIN`, `NET_RAW`, `NET_BIND_SERVICE` |
-| Bundled BlueZ | `dbus-daemon` (the container's private bus) | root (uid 0) | none |
-| Bundled BlueZ | the .NET adapter | root (uid 0) | none |
-| Host BlueZ | the .NET adapter, the only process | `reeve` (uid 65532, gid 65532) | none, and an empty bounding set |
+| Variant | Process | User | Capabilities | May write (Landlock) |
+|---|---|---|---|---|
+| Bundled BlueZ | `bluetoothd` and the loop that restarts it | root (uid 0) | `NET_ADMIN`, `NET_RAW`, `NET_BIND_SERVICE` | wherever root may |
+| Bundled BlueZ | `dbus-daemon` (the container's private bus) | root (uid 0) | none | `/run/reeve-dbus` |
+| Bundled BlueZ | the .NET adapter | root (uid 0) | none | `/data`, `/tmp` |
+| Host BlueZ | the .NET adapter, the only process | `reeve` (uid 65532, gid 65532) | none, and an empty bounding set | `/data`, `/tmp` |
 
 The bundled variant's container starts as root with `NET_ADMIN`, `NET_RAW` and `NET_BIND_SERVICE`, which Reeve
 asks you to consent to at install. Its entrypoint then leaves those capabilities to `bluetoothd` alone. Its
-processes keep uid 0: a Reeve workload manifest cannot declare `SETUID` or `SETGID`, which changing user needs. To
-run the adapter without root, use the host BlueZ variant. The
-[architecture overview](../architecture/README.md#privileges) explains why.
+processes keep uid 0: a Reeve workload manifest cannot declare `SETUID` or `SETGID`, which changing user needs.
+Because they share uid 0 and a writable root filesystem, the capabilities only keep a compromised adapter from
+`bluetoothd`'s if the adapter also cannot write the programs `bluetoothd` runs. Landlock does that, where the
+kernel offers it (Linux 5.13 or later with `landlock` in `/sys/kernel/security/lsm`); the adapter's log says
+`Landlock on` or warns that it is off. To run the adapter without root at all, use the host BlueZ variant. The
+[architecture overview](../architecture/README.md#privileges) explains the details.
 
 ## Host BlueZ
 
@@ -126,10 +129,11 @@ Prepare every node that may run the adapter (with Kubernetes, every node the `no
    sudo useradd --system --uid 65532 --user-group --no-create-home --shell /usr/sbin/nologin reeve-bluetooth
    ```
 
-3. Let uid 65532 call `org.bluez`. Install
-   [deploy/host-bluez/reeve-bluetooth.conf](../../deploy/host-bluez/reeve-bluetooth.conf), which allows the
-   `org.bluez.Adapter1`, `ObjectManager`, `Properties` and `Introspectable` interfaces of `org.bluez` and nothing
-   else (no pairing, no agents, no name of its own), and reload the bus:
+3. Narrow what uid 65532 may do on `org.bluez`. BlueZ's own policy lets every local user call it; install
+   [deploy/host-bluez/reeve-bluetooth.conf](../../deploy/host-bluez/reeve-bluetooth.conf), which leaves uid 65532
+   only what scanning needs: reading BlueZ's objects and properties, and the discovery filter and discovery of an
+   adapter. It cannot power the radio or change any other property, pair, connect, remove a device, register an
+   agent or a profile, or own a name. Then reload the bus:
 
    ```bash
    sudo install -m 0644 reeve-bluetooth.conf /etc/dbus-1/system.d/reeve-bluetooth.conf
@@ -143,7 +147,8 @@ Prepare every node that may run the adapter (with Kubernetes, every node the `no
      org.freedesktop.DBus.ObjectManager.GetManagedObjects
    ```
 
-   The reply lists `/org/bluez/hci0`. `AccessDenied` means the policy file is missing or the bus was not reloaded.
+   The reply lists `/org/bluez/hci0`. A refused connection means the user from step 2 is missing; `AccessDenied`
+   means the host's own policy is stricter than BlueZ's and the file is not installed or the bus was not reloaded.
 
 The system bus socket must be `system_bus_socket` in the directory the `dbusHostPath` parameter names, by default
 `/var/run/dbus` (a link to `/run/dbus` on most distributions). Reeve mounts that directory read-only into the
@@ -157,8 +162,18 @@ the pod runs with `runAsNonRoot` (the image's user is 65532), `allowPrivilegeEsc
 capability dropped, `fsGroup: 65532` and a read-only `hostPath` volume for the bus directory. Do not enable user
 namespaces for the adapter (`security.userNamespace`): the host's bus would then see another uid.
 
-`bluetoothd` belongs to the host now. Keep the bundled variant off that radio, and leave the radio's power and
-rfkill state to the host. The adapter powers the radio on when it starts scanning, as before.
+`bluetoothd` belongs to the host now. Keep the bundled variant off that radio, and let the host power the radio
+and keep it unblocked: BlueZ's `AutoEnable=true` (the default in `/etc/bluetooth/main.conf`) powers it when
+`bluetoothd` starts, or run `bluetoothctl power on`. The adapter may not power it itself; on a radio that is off it
+reports `Degraded` with `AccessDenied` until the host powers it.
+
+Moving a bindkey volume from the host BlueZ variant back to the bundled one needs a hand: the host variant leaves
+the store owned by uid 65532 and readable by it only, which the bundled variant's root, holding no capability that
+overrides file permissions, cannot read, and cannot `chown` either. Give the files back to root from outside the
+adapter, with a step that may change owners: on the Docker host, for example
+`docker run --rm --user 0 -v <volume>:/data busybox chown 0:0 /data/bindkeys.dat /data/bindkeys.dat.key`; on
+Kubernetes, a one-off root pod with `CHOWN` that mounts the claim. Or remove the files and let the plugin hand the
+keys to the adapter again.
 
 ## Configuration reference
 
