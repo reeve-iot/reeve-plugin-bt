@@ -1,0 +1,46 @@
+using System.Runtime.Versioning;
+using AwesomeAssertions;
+using Microsoft.Extensions.Options;
+using Reeve.Adapters.Bluetooth.Discovery;
+using Xunit;
+
+namespace Reeve.Adapters.Bluetooth.Tests;
+
+public sealed class FileBindkeyStoreTests : IDisposable
+{
+    private readonly string _dir = Path.Combine(Path.GetTempPath(), "reeve-bt-" + Guid.NewGuid().ToString("N"));
+
+    public void Dispose()
+    {
+        try { Directory.Delete(_dir, recursive: true); }
+        catch (DirectoryNotFoundException) { }
+    }
+
+    private FileBindkeyStore NewStore() =>
+        new(Options.Create(new BluetoothAdapterOptions { BindkeyStorePath = Path.Combine(_dir, "bindkeys.dat") }));
+
+    [Fact]
+    public void Bindkeys_SurviveARestart()
+    {
+        var key = Enumerable.Range(0, 16).Select(i => (byte)i).ToArray();
+        NewStore().SetBindkey("A4:C1:38:12:34:56", key);
+
+        NewStore().GetBindkey("a4:c1:38:12:34:56").Should().Equal(key);
+    }
+
+    [Fact]
+    [UnsupportedOSPlatform("windows")]
+    public void TheMasterKeyAndTheStore_AreReadableByTheirOwnerOnly()
+    {
+        NewStore().SetBindkey("A4:C1:38:12:34:56", new byte[16]);
+
+        const UnixFileMode ownerOnly = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+        File.GetUnixFileMode(Path.Combine(_dir, "bindkeys.dat.key")).Should().Be(ownerOnly);
+        File.GetUnixFileMode(Path.Combine(_dir, "bindkeys.dat")).Should().Be(ownerOnly);
+        File.Exists(Path.Combine(_dir, "bindkeys.dat.tmp")).Should().BeFalse();
+    }
+
+    [Fact]
+    public void AdvertisedNames_CannotForgeLogLines() =>
+        BleDiscoveryHook.ForLog("Sensor\r\n[ERR] forged\u2028line\u202E").Should().Be("Sensor??[ERR] forged?line?");
+}

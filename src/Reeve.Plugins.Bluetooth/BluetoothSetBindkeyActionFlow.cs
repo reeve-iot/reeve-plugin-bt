@@ -50,7 +50,7 @@ public sealed class BluetoothSetBindkeyActionFlow : IInstanceActionFlow
         var devices = _plugin.DiscoveredDevices;
         var listing = devices.Count == 0
             ? "(no BLE devices discovered yet — enter the MAC manually)"
-            : string.Join("\n", devices.Select(kv => $"• {kv.Value.FriendlyName} — {kv.Key}"));
+            : string.Join("\n", devices.Select(kv => $"• {BluetoothDisplayText.Plain(kv.Value.FriendlyName)} — {BluetoothDisplayText.Plain(kv.Key)}"));
 
         var externalIdField = new PluginConfigField(
             FieldExternalId,
@@ -116,7 +116,9 @@ public sealed class BluetoothSetBindkeyActionFlow : IInstanceActionFlow
             return new ConfigFlowResult.Error($"Saving the bindkey failed: {ex.Message}");
         }
 
-        var friendly = _plugin.DiscoveredDevices.TryGetValue(externalId, out var dev) ? dev.FriendlyName : externalId;
+        var friendly = _plugin.DiscoveredDevices.TryGetValue(externalId, out var dev) && BluetoothDisplayText.Plain(dev.FriendlyName) is { Length: > 0 } name
+            ? name
+            : externalId;
         if (dispatch.Outcome != BluetoothBindkeyDispatchOutcome.Delivered)
         {
             return new ConfigFlowResult.Error(

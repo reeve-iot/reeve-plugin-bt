@@ -38,6 +38,12 @@ public sealed partial class BluetoothPlugin
     {
         var discovered = BuildDiscoveredDevice(message);
 
+        // An unclassified device is held only so that the bindkey actions can list it, and they take a MAC address.
+        // Anything else (the adapter's hashed discovery candidates) is not held, and nothing is held past the cap.
+        var unknown = discovered is DiscoveredUnknownDevice;
+        if ((unknown && !IsBleAddress(discovered.SourceId)) || !MakeRoomInRegistry(discovered.SourceId, unknown))
+            return discovered;
+
         var applied = _deviceRegistry.AddOrUpdate(discovered.SourceId, discovered,
             (_, held) => discovered switch
             {
@@ -143,7 +149,7 @@ public sealed partial class BluetoothPlugin
         var friendlyName = !string.IsNullOrWhiteSpace(existing?.FriendlyName) ? existing!.FriendlyName : externalId;
 
         var upgraded = ClassifySensor(externalId, friendlyName, caps);
-        if (upgraded is null)
+        if (upgraded is null || !MakeRoomInRegistry(externalId, unknown: false))
         {
             return null;
         }

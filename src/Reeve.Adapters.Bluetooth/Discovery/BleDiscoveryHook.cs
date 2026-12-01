@@ -135,7 +135,7 @@ public sealed class BleDiscoveryHook : IAsyncDisposable, IDisposable
             metadata[EnvelopeMetadataKeys.BleName] = adv.Name;
         }
 
-        _logger.LogDebug("BLE discovery: mac={Mac} rssi={Rssi} name={Name}", adv.Address, adv.Rssi, adv.Name);
+        _logger.LogDebug("BLE discovery: mac={Mac} rssi={Rssi} name={Name}", adv.Address, adv.Rssi, ForLog(adv.Name));
         _logger.LogInformation("BLE discovery candidate detected: type=ble identifierHash={Hash}", identifierHash);
 
         var discovery = new DiscoveredDeviceMessage(
@@ -148,6 +148,22 @@ public sealed class BleDiscoveryHook : IAsyncDisposable, IDisposable
             Metadata: metadata);
 
         publish(discovery);
+    }
+
+    // A device's advertised name is chosen by whoever transmits it; line breaks and other control characters in it
+    // would forge log lines.
+    internal static string? ForLog(string? value)
+    {
+        if (value is null) return null;
+        var chars = value.Length <= 248 ? value.ToCharArray() : value[..248].ToCharArray();
+        for (var i = 0; i < chars.Length; i++)
+        {
+            if (char.IsControl(chars[i]) || char.GetUnicodeCategory(chars[i]) is System.Globalization.UnicodeCategory.Format
+                    or System.Globalization.UnicodeCategory.LineSeparator or System.Globalization.UnicodeCategory.ParagraphSeparator)
+                chars[i] = '?';
+        }
+
+        return new string(chars);
     }
 
     public static string ComputeIdentifierHash(string mac)

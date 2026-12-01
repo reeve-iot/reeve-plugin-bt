@@ -95,12 +95,16 @@ public sealed partial class BluetoothPlugin : IInputPlugin, IInstanceActionFlowP
         if (string.IsNullOrEmpty(pubKey))
             return null;
 
+        if (!MakeRoomForAdapterKey(sourceId))
+            return null;
+
         _adapterKeyBySource.AddOrUpdate(sourceId, new AdapterKeyEntry(pubKey, learnedAtUtc),
             (_, held) => learnedAtUtc >= held.LastSeenUtc
                 ? new AdapterKeyEntry(pubKey, learnedAtUtc)
                 : held);
 
-        _deviceRegistry.TryAdd(sourceId, new DiscoveredUnknownDevice(sourceId, sourceId, null));
+        if (IsBleAddress(sourceId) && MakeRoomInRegistry(sourceId, unknown: true))
+            _deviceRegistry.TryAdd(sourceId, new DiscoveredUnknownDevice(sourceId, sourceId, null));
         return pubKey;
     }
 
@@ -320,6 +324,52 @@ public sealed partial class BluetoothPlugin : IInputPlugin, IInstanceActionFlowP
 
     internal IReadOnlyDictionary<string, TypedDiscoveredDevice> DiscoveredDevices => _deviceRegistry;
 
+    internal int TrackedAdapterKeyCount => _adapterKeyBySource.Count;
+
+    // Every BLE device in radio range reaches these maps, and a transmitter can claim a new static random address
+    // for every advertisement, so the maps are bounded: unbounded, they would grow the host process without limit.
+    internal const int MaxTrackedDevices = 2048;
+
+    private static readonly Regex BleAddressRegex = new("^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$", RegexOptions.Compiled);
+
+    internal static bool IsBleAddress(string? value) => value is not null && BleAddressRegex.IsMatch(value);
+
+    private bool MakeRoomInRegistry(string sourceId, bool unknown)
+    {
+        if (_deviceRegistry.ContainsKey(sourceId) || _deviceRegistry.Count < MaxTrackedDevices)
+            return true;
+
+        foreach (var (key, held) in _deviceRegistry)
+        {
+            if (held is DiscoveredUnknownDevice && _deviceRegistry.TryRemove(key, out _))
+                return true;
+        }
+
+        if (unknown)
+            return false;
+
+        return _deviceRegistry.Count < MaxTrackedDevices;
+    }
+
+    private bool MakeRoomForAdapterKey(string sourceId)
+    {
+        if (_adapterKeyBySource.ContainsKey(sourceId) || _adapterKeyBySource.Count < MaxTrackedDevices)
+            return true;
+
+        string? oldest = null;
+        var oldestSeen = DateTimeOffset.MaxValue;
+        foreach (var (key, entry) in _adapterKeyBySource)
+        {
+            if (entry.LastSeenUtc < oldestSeen)
+            {
+                oldest = key;
+                oldestSeen = entry.LastSeenUtc;
+            }
+        }
+
+        return oldest is not null && _adapterKeyBySource.TryRemove(oldest, out _);
+    }
+
     private const string BindkeysViewId = "bindkeys";
 
     public IReadOnlyCollection<IInstanceActionFlow> InstanceActionFlows =>
@@ -361,7 +411,7 @@ public sealed partial class BluetoothPlugin : IInputPlugin, IInstanceActionFlowP
         {
             var hasKey = storage is not null
                 && await storage.ExistsAsync(BindkeyStorageKey(externalId), ct).ConfigureAwait(false);
-            sb.AppendLine($"| {device.FriendlyName} | `{externalId}` | {(hasKey ? "✅ set" : "— not set")} |");
+            sb.AppendLine($"| {BluetoothDisplayText.Markdown(device.FriendlyName)} | {BluetoothDisplayText.MarkdownCode(externalId)} | {(hasKey ? "✅ set" : "— not set")} |");
         }
 
         return new PluginViewContent("Markdown", sb.ToString());
