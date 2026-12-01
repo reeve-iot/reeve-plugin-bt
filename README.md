@@ -7,7 +7,7 @@ The integration has two parts that are released together:
 
 | Part | What it is |
 |---|---|
-| Plugin (`src/Reeve.Plugins.Bluetooth`) | An in-process plugin that the Reeve backend loads. It turns the adapter's reports into devices, keeps bindkeys for encrypted sensors and sends them to the adapter. Published as an OCI artifact, `ghcr.io/reeve-iot/reeve-plugin-bt`. |
+| Plugin (`src/Reeve.Plugins.Bluetooth`) | An in-process plugin that the Reeve backend loads. It turns the adapter's reports into devices, keeps bindkeys for encrypted sensors and sends them to the adapter. Published as two plugins built from the same code, one per way of running BlueZ (see below): **Bluetooth LE** (`bluetooth`, `ghcr.io/reeve-iot/reeve-plugin-bt`) and **Bluetooth LE (host BlueZ)** (`bluetooth-host`, `ghcr.io/reeve-iot/reeve-plugin-bt/bluetooth-host`). |
 | Adapter (`src/Reeve.Adapters.Bluetooth`) | A sidecar container that runs next to the radio. It scans with its own BlueZ stack (a private `bluetoothd` and `dbus-daemon` inside the container) or with the host's, decodes advertisements and reports to the backend over the workload gateway. Published as a container image, `ghcr.io/reeve-iot/reeve-plugin-bt/bluetooth-adapter`. |
 
 The integration only reads sensors. No Bluetooth device can be controlled through it.
@@ -16,9 +16,9 @@ The integration only reads sensors. No Bluetooth device can be controlled throug
 
 - Reeve 1.1.0 or later, with a workload provider (Kubernetes, Docker or Manual) for the adapter.
 - A 64-bit Linux node (`linux/amd64` or `linux/arm64`) with a Bluetooth LE radio, built in or a USB dongle.
-- One of two variants of the plugin, which differ in where BlueZ runs and so in the adapter's privileges:
+- One of the two plugins, which differ in where BlueZ runs and so in the adapter's privileges:
 
-  | | Bundled BlueZ (`reeve-plugin.json`, default) | Host BlueZ (`reeve-plugin.host.json`) |
+  | | **Bluetooth LE** (`bluetooth`): bundled BlueZ | **Bluetooth LE (host BlueZ)** (`bluetooth-host`) |
   |---|---|---|
   | BlueZ | a private `bluetoothd` and `dbus-daemon` in the container; the host needs neither, and no other `bluetoothd` may use the radio | the host's `bluetoothd`, over the host's system bus, mounted read-only |
   | Container | starts as root, host networking, `NET_ADMIN`, `NET_RAW`, `NET_BIND_SERVICE` | uid 65532, no capabilities, no host networking |
@@ -27,8 +27,8 @@ The integration only reads sensors. No Bluetooth device can be controlled throug
 
   Each manifest declares what its container needs, and Reeve asks for consent at install. Every process runs with
   `no_new_privs`. See [Privileges](docs/operations/README.md#privileges) and
-  [Host BlueZ](docs/operations/README.md#host-bluez). Releases publish the bundled variant; the host variant is
-  packed from source for now.
+  [Host BlueZ](docs/operations/README.md#host-bluez). Both are released together, under the same version, with the
+  same adapter image.
 
 ## Installation
 

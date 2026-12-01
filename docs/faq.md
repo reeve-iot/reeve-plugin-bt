@@ -48,6 +48,16 @@ bundled `bluetoothd` needs for the privileged L2CAP channels it opens (SDP and A
 Stop the host's `bluetoothd` for that radio, or switch to the host BlueZ variant, which uses it. Run the bundled
 variant with host networking and `NET_ADMIN`, `NET_RAW` and `NET_BIND_SERVICE`.
 
+### The adapter's log says the kernel offers no Landlock
+
+The bundled variant starts without Landlock: the node's kernel lacks it (it is not in `/sys/kernel/security/lsm`),
+or the runtime's seccomp profile blocks the `landlock_*` system calls. The adapter works, and its capabilities are
+narrowed as usual, but a compromised adapter could reach `bluetoothd`'s capabilities through the container's
+filesystem (see [Privileges](operations/README.md#privileges)).
+
+Use a kernel with Landlock (Linux 5.13 or later, `landlock` in the boot parameter `lsm=` if the distribution leaves
+it out), or the host BlueZ plugin, which runs without root and needs no Landlock for that.
+
 ### The host BlueZ variant cannot reach org.bluez
 
 The adapter's log shows `AccessDenied`, a refused or reset D-Bus connection, or `ServiceUnknown` for `org.bluez`.

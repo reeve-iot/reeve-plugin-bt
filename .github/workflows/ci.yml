@@ -115,17 +115,25 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/venv"
           "$RUNNER_TEMP/venv/bin/pip" install --quiet --require-hashes -r tests/manifest/requirements.txt
           "$RUNNER_TEMP/venv/bin/python" tests/manifest/test_manifests.py "$RUNNER_TEMP/reeve-tools/reeve-plugindev"
-      - name: Pack both variants of the plugin without a signature
+      - name: Pack and validate both plugins without a signature
         run: |
           set -euo pipefail
           digest="$(cat dist/image-digest.txt)"
-          for manifest in reeve-plugin.json reeve-plugin.host.json; do
+          for variant in bundled host; do
+            manifest=reeve-plugin.json
+            [ "$variant" = bundled ] || manifest="reeve-plugin.$variant.json"
+            out="$RUNNER_TEMP/pack-out/$variant"
             jq --arg digest "$digest" '.deployment.workloads[0].image.digest = $digest' \
               "$manifest" > "$RUNNER_TEMP/reeve-plugin.json"
-            "$RUNNER_TEMP/reeve-tools/reeve-plugindev" pack \
+            BluetoothBlueZ="$variant" "$RUNNER_TEMP/reeve-tools/reeve-plugindev" pack \
               --project src/Reeve.Plugins.Bluetooth/Reeve.Plugins.Bluetooth.csproj \
               --manifest "$RUNNER_TEMP/reeve-plugin.json" \
-              --out "$RUNNER_TEMP/pack-out/${manifest%.json}" \
+              --out "$out" \
               --version 0.0.0-ci \
               --unsigned
+            mkdir -p "$out/layer"
+            tar -xf "$out/layer.tar" -C "$out/layer"
+            "$RUNNER_TEMP/reeve-tools/reeve-plugindev" validate \
+              --manifest "$out/reeve-plugin.json" \
+              --dll "$(find "$out/layer" -name Reeve.Plugins.Bluetooth.dll | head -n 1)"
           done

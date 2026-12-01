@@ -1,7 +1,7 @@
 {
-  "pluginTypeId": "bluetooth",
+  "pluginTypeId": "bluetooth-host",
   "displayName": "Bluetooth LE (host BlueZ)",
-  "description": "Connect Bluetooth Low Energy sensors and devices to Reeve through the host's BlueZ (bluetoothd), without root.",
+  "description": "Connect Bluetooth Low Energy sensors and devices to Reeve through the host's BlueZ, without root.",
   "version": "REPLACED_BY_CI",
   "dllAssetName": "Reeve.Plugins.Bluetooth.dll",
   "sha256": "REPLACED_BY_CI",

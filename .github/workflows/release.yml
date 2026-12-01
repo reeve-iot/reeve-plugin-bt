@@ -21,6 +21,7 @@ env:
   ORAS_SHA256: b4efc97a91f471f323f193ea4b4d63d8ff443ca3aab514151a30751330852827
   ADAPTER_IMAGE: ghcr.io/reeve-iot/reeve-plugin-bt/bluetooth-adapter
   PLUGIN_ARTIFACT: ghcr.io/reeve-iot/reeve-plugin-bt
+  HOST_PLUGIN_ARTIFACT: ghcr.io/reeve-iot/reeve-plugin-bt/bluetooth-host
 
 jobs:
   ci:
@@ -67,10 +68,11 @@ jobs:
           compression-level: 0
 
   pack-plugin:
-    name: Pack the plugin
+    name: Pack the plugins
     needs: build-adapter-image
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    environment: release
     outputs:
       digest: ${{ steps.index.outputs.digest }}
     env:
@@ -104,38 +106,50 @@ jobs:
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
       - name: Install the Reeve plugin tool
         run: dotnet tool install Reeve.PluginDev --version "$PLUGINDEV_VERSION" --tool-path "$RUNNER_TEMP/reeve-tools"
-      - name: Pack and sign
+      - name: Pack and sign both plugins
         env:
           ADAPTER_DIGEST: ${{ steps.index.outputs.digest }}
           REEVE_PLUGIN_SIGNING_KEY: ${{ secrets.REEVE_PLUGIN_SIGNING_KEY }}
         run: |
           set -euo pipefail
           version="${GITHUB_REF_NAME#v}"
-          jq --arg digest "$ADAPTER_DIGEST" '.deployment.workloads[0].image.digest = $digest' \
-            reeve-plugin.json > "$RUNNER_TEMP/reeve-plugin.json"
           key="$RUNNER_TEMP/signing-key.pem"
           trap 'rm -f "$key"' EXIT
           (umask 077 && printf '%s\n' "$REEVE_PLUGIN_SIGNING_KEY" > "$key")
           unset REEVE_PLUGIN_SIGNING_KEY
-          "$RUNNER_TEMP/reeve-tools/reeve-plugindev" pack \
-            --project src/Reeve.Plugins.Bluetooth/Reeve.Plugins.Bluetooth.csproj \
-            --manifest "$RUNNER_TEMP/reeve-plugin.json" \
-            --out pack-out \
-            --version "$version" \
-            --key "$key" \
-            --signed-by reeve
-          jq -e '(.builds | length > 0 and all(has("signature"))) and .signedBy == "reeve"' pack-out/reeve-plugin.json > /dev/null \
-            || { echo "the packed manifest is not signed"; exit 1; }
-          jq -e --arg digest "$ADAPTER_DIGEST" '.deployment.workloads[0].image.digest == $digest' pack-out/reeve-plugin.json > /dev/null \
-            || { echo "the packed manifest does not carry the adapter image index digest"; exit 1; }
+          for variant in bundled host; do
+            manifest=reeve-plugin.json
+            [ "$variant" = bundled ] || manifest="reeve-plugin.$variant.json"
+            out="pack-out/$variant"
+            jq --arg digest "$ADAPTER_DIGEST" '.deployment.workloads[0].image.digest = $digest' \
+              "$manifest" > "$RUNNER_TEMP/reeve-plugin.json"
+            BluetoothBlueZ="$variant" "$RUNNER_TEMP/reeve-tools/reeve-plugindev" pack \
+              --project src/Reeve.Plugins.Bluetooth/Reeve.Plugins.Bluetooth.csproj \
+              --manifest "$RUNNER_TEMP/reeve-plugin.json" \
+              --out "$out" \
+              --version "$version" \
+              --key "$key" \
+              --signed-by reeve
+            jq -e '(.builds | length > 0 and all(has("signature"))) and .signedBy == "reeve"' "$out/reeve-plugin.json" > /dev/null \
+              || { echo "the packed $variant manifest is not signed"; exit 1; }
+            jq -e --arg digest "$ADAPTER_DIGEST" '.deployment.workloads[0].image.digest == $digest' "$out/reeve-plugin.json" > /dev/null \
+              || { echo "the packed $variant manifest does not carry the adapter image index digest"; exit 1; }
+            mkdir -p "$RUNNER_TEMP/layer-$variant"
+            tar -xf "$out/layer.tar" -C "$RUNNER_TEMP/layer-$variant"
+            "$RUNNER_TEMP/reeve-tools/reeve-plugindev" validate \
+              --manifest "$out/reeve-plugin.json" \
+              --dll "$(find "$RUNNER_TEMP/layer-$variant" -name Reeve.Plugins.Bluetooth.dll | head -n 1)"
+            cat "$out/reeve-plugin.json"
+          done
           cp "$RUNNER_TEMP/image-index.json" pack-out/
-          cat pack-out/reeve-plugin.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: plugin
           path: |
-            pack-out/reeve-plugin.json
-            pack-out/layer.tar
+            pack-out/bundled/reeve-plugin.json
+            pack-out/bundled/layer.tar
+            pack-out/host/reeve-plugin.json
+            pack-out/host/layer.tar
             pack-out/image-index.json
           if-no-files-found: error
           retention-days: 7
@@ -202,10 +216,12 @@ jobs:
           minor="${version%.*}"
           major="${version%%.*}"
           printf '%s' "$REGISTRY_TOKEN" | "$oras" login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-          if "$oras" manifest fetch --descriptor "$PLUGIN_ARTIFACT:$version" > /dev/null 2>&1; then
-            echo "$PLUGIN_ARTIFACT:$version is already published; release a new patch version instead"
-            exit 1
-          fi
+          for artifact in "$PLUGIN_ARTIFACT" "$HOST_PLUGIN_ARTIFACT"; do
+            if "$oras" manifest fetch --descriptor "$artifact:$version" > /dev/null 2>&1; then
+              echo "$artifact:$version is already published; release a new patch version instead"
+              exit 1
+            fi
+          done
           [ "sha256:$(sha256sum plugin/image-index.json | cut -d' ' -f1)" = "$ADAPTER_DIGEST" ] \
             || { echo "plugin/image-index.json is not the index the plugin names"; exit 1; }
           for arch in amd64 arm64; do
@@ -223,12 +239,18 @@ jobs:
             pushed="$("$oras" resolve "$ADAPTER_IMAGE:$tag")"
             [ "$pushed" = "$ADAPTER_DIGEST" ] || { echo "the registry holds $pushed for $tag, the plugin names $ADAPTER_DIGEST"; exit 1; }
           done
-          cd plugin
-          "$oras" push "$PLUGIN_ARTIFACT:$version" \
-            --annotation org.opencontainers.image.source=https://github.com/reeve-iot/reeve-plugin-bt \
-            --annotation org.opencontainers.image.licenses=MIT \
-            --config reeve-plugin.json:application/vnd.reeve.plugin.config.v1+json \
-            layer.tar:application/vnd.reeve.plugin.layer.v1.tar
+          for variant in bundled host; do
+            artifact="$PLUGIN_ARTIFACT"
+            [ "$variant" = bundled ] || artifact="$HOST_PLUGIN_ARTIFACT"
+            (
+              cd "plugin/$variant"
+              "$oras" push "$artifact:$version" \
+                --annotation org.opencontainers.image.source=https://github.com/reeve-iot/reeve-plugin-bt \
+                --annotation org.opencontainers.image.licenses=MIT \
+                --config reeve-plugin.json:application/vnd.reeve.plugin.config.v1+json \
+                layer.tar:application/vnd.reeve.plugin.layer.v1.tar
+            )
+          done
 
   release:
     name: GitHub Release
@@ -256,6 +278,7 @@ jobs:
             exit 1
           }
           pulls reeve-iot/reeve-plugin-bt "$version" || private reeve-iot/reeve-plugin-bt
+          pulls reeve-iot/reeve-plugin-bt/bluetooth-host "$version" || private reeve-iot/reeve-plugin-bt/bluetooth-host
           pulls reeve-iot/reeve-plugin-bt/bluetooth-adapter "$ADAPTER_DIGEST" || private reeve-iot/reeve-plugin-bt/bluetooth-adapter
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:

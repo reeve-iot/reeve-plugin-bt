@@ -30,8 +30,9 @@ package's licence cannot be reproduced. See [THIRD-PARTY-NOTICES.md](THIRD-PARTY
 ### Plugin package
 
 `reeve-plugindev pack`, from the `Reeve.PluginDev` dotnet tool, publishes the plugin, strips the assemblies the
-host provides and writes the release manifest and layer. Pass `--manifest reeve-plugin.host.json` for the host
-BlueZ variant:
+host provides and writes the release manifest and layer. For the host BlueZ plugin, set `BluetoothBlueZ=host`
+(the plugin type its factory declares) and pass `--manifest reeve-plugin.host.json`; `reeve-plugindev validate`
+refuses a manifest whose type differs from the factory's:
 
 ```bash
 dotnet tool install Reeve.PluginDev --version 1.1.0 --tool-path .reeve-tools
@@ -97,15 +98,17 @@ the adapter are released together under that tag. The Release workflow:
 1. runs CI;
 2. builds the adapter image natively on an amd64 and an arm64 runner, joins the two images into one OCI image
    index with `tools/image-index.sh` and records the index digest;
-3. stamps that index digest into the plugin manifest, packs the plugin and signs it with the `REEVE_PLUGIN_SIGNING_KEY`
-   secret (an Ed25519 key in PEM form, signer label `reeve`), refusing a key that is not the official publisher
-   key Reeve trusts;
+3. stamps that index digest into both plugin manifests, packs the `bluetooth` and `bluetooth-host` plugins, signs
+   them with the `REEVE_PLUGIN_SIGNING_KEY` secret (an Ed25519 key in PEM form, signer label `reeve`), refusing a
+   key that is not the official publisher key Reeve trusts, and validates each against its factory. That job runs
+   in the `release` environment, which holds the secret;
 4. pushes each architecture's image by digest and the index to
-   `ghcr.io/reeve-iot/reeve-plugin-bt/bluetooth-adapter` (tags `X.Y.Z`, `X.Y` and `X`, all on the index) and
-   the plugin to `ghcr.io/reeve-iot/reeve-plugin-bt:X.Y.Z`, refusing a version that is already published;
-5. checks that both packages pull anonymously, then creates the GitHub Release from the CHANGELOG section.
+   `ghcr.io/reeve-iot/reeve-plugin-bt/bluetooth-adapter` (tags `X.Y.Z`, `X.Y` and `X`, all on the index), the
+   `bluetooth` plugin to `ghcr.io/reeve-iot/reeve-plugin-bt:X.Y.Z` and the `bluetooth-host` plugin to
+   `ghcr.io/reeve-iot/reeve-plugin-bt/bluetooth-host:X.Y.Z`, refusing a version that is already published;
+5. checks that the three packages pull anonymously, then creates the GitHub Release from the CHANGELOG section.
 
 Nothing is pushed until every build step has passed. A published version is never replaced: to fix a release,
 release a new patch version. Packages that ghcr.io creates on a first push are private, so on the first release
-the anonymous pull check fails; make both packages public in the organisation's package settings and use
+the anonymous pull check fails; make the new packages public in the organisation's package settings and use
 **Re-run failed jobs**. **Re-run all jobs** would rebuild and be refused as already published.
