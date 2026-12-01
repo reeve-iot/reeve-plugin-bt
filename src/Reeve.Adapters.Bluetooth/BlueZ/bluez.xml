@@ -1,0 +1,43 @@
+<!--
+  The subset of the BlueZ D-Bus API the adapter uses. Tmds.DBus.Generator turns it into proxy types at compile
+  time (no reflection or Reflection.Emit at run time), which is what lets the adapter publish as Native AOT.
+  Reference: https://github.com/bluez/bluez/tree/master/doc (org.bluez.Adapter.rst, org.bluez.Device.rst).
+-->
+<node>
+  <interface name="org.freedesktop.DBus.ObjectManager">
+    <method name="GetManagedObjects">
+      <arg name="objects" type="a{oa{sa{sv}}}" direction="out"/>
+    </method>
+    <signal name="InterfacesAdded">
+      <arg name="object" type="o"/>
+      <arg name="interfaces" type="a{sa{sv}}"/>
+    </signal>
+    <signal name="InterfacesRemoved">
+      <arg name="object" type="o"/>
+      <arg name="interfaces" type="as"/>
+    </signal>
+  </interface>
+  <interface name="org.bluez.Adapter1">
+    <method name="StartDiscovery"/>
+    <method name="StopDiscovery"/>
+    <method name="RemoveDevice">
+      <arg name="device" type="o" direction="in"/>
+    </method>
+    <method name="SetDiscoveryFilter">
+      <arg name="filter" type="a{sv}" direction="in"/>
+    </method>
+    <property name="Powered" type="b" access="readwrite"/>
+    <property name="Discovering" type="b" access="read"/>
+  </interface>
+  <interface name="org.bluez.Device1">
+    <property name="Address" type="s" access="read"/>
+    <property name="AddressType" type="s" access="read"/>
+    <property name="Name" type="s" access="read"/>
+    <property name="RSSI" type="n" access="read"/>
+    <property name="Paired" type="b" access="read"/>
+    <property name="Trusted" type="b" access="read"/>
+    <property name="Connected" type="b" access="read"/>
+    <property name="ManufacturerData" type="a{qv}" access="read"/>
+    <property name="ServiceData" type="a{sv}" access="read"/>
+  </interface>
+</node>

@@ -77,4 +77,4 @@ if command -v hciconfig >/dev/null 2>&1; then
 fi
 
 log "launching adapter (DBUS_SYSTEM_BUS_ADDRESS=${DBUS_SYSTEM_BUS_ADDRESS}, adapter=${ADAPTER})"
-exec dotnet Reeve.Adapters.Bluetooth.dll
+exec /app/Reeve.Adapters.Bluetooth

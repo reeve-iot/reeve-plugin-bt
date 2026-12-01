@@ -1,5 +1,3 @@
-using Linux.Bluetooth;
-using Tmds.DBus;
 using Reeve.Ble.Decoding;
 
 namespace Reeve.Adapters.Bluetooth;
@@ -97,7 +95,7 @@ internal sealed class BleAdvertisementTracker : IDisposable
         }
     }
 
-    public async Task OnPropertyChangeAsync(IBleDevice device, PropertyChanges changes)
+    public async Task OnPropertyChangeAsync(IBleDevice device, BlePropertyChanges changes)
     {
         if (_disposed || !ShouldReemit(changes)) return;
         Touch(device.Key);
@@ -215,7 +213,7 @@ internal sealed class BleAdvertisementTracker : IDisposable
         return taken;
     }
 
-    private void EmitFrom(Device1Properties props)
+    private void EmitFrom(BleDeviceProperties props)
     {
         var adv = BuildAdvertisement(props, _minRssiDbm, _clock());
         if (adv != null)
@@ -224,7 +222,7 @@ internal sealed class BleAdvertisementTracker : IDisposable
         }
     }
 
-    public static bool ShouldReemit(PropertyChanges changes)
+    public static bool ShouldReemit(BlePropertyChanges changes)
     {
         foreach (var kv in changes.Changed)
         {
@@ -236,9 +234,9 @@ internal sealed class BleAdvertisementTracker : IDisposable
         return false;
     }
 
-    public static BluetoothAdvertisement? BuildAdvertisement(Device1Properties props, int minRssiDbm, DateTimeOffset timestamp)
+    public static BluetoothAdvertisement? BuildAdvertisement(BleDeviceProperties props, int minRssiDbm, DateTimeOffset timestamp)
     {
-        if (props.RSSI < minRssiDbm)
+        if (props.Rssi < minRssiDbm)
         {
             return null;
         }
@@ -246,9 +244,9 @@ internal sealed class BleAdvertisementTracker : IDisposable
         return new BluetoothAdvertisement(
             props.Address,
             props.Name,
-            props.RSSI,
-            props.ManufacturerData?.ToDictionary(x => x.Key, x => (byte[])x.Value) ?? new Dictionary<ushort, byte[]>(),
-            props.ServiceData?.ToDictionary(x => x.Key, x => (byte[])x.Value) ?? new Dictionary<string, byte[]>(),
+            props.Rssi,
+            props.ManufacturerData?.ToDictionary() ?? new Dictionary<ushort, byte[]>(),
+            props.ServiceData?.ToDictionary() ?? new Dictionary<string, byte[]>(),
             timestamp
         );
     }
