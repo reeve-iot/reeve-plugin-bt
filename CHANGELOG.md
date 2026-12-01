@@ -4,6 +4,15 @@ All notable changes to this project are recorded here, following
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The plugin and the adapter image are released together
 under one `vX.Y.Z` tag.
 
+## [1.1.0] - 2026-12-01
+
+### Changed
+
+- Built against the Reeve 1.1.0 SDK. The plugin needs Reeve 1.1.0 or later (`minBackendVersion` 1.1.0).
+- Releases are packed with `Reeve.PluginDev` 1.1.0. It signs a digest of every file in the build
+  (`reeve-build-v1`), not only the entry DLL. A Reeve 1.1.0 host treats a multi-file build signed over the entry
+  DLL alone as unsigned.
+
 ## [1.0.2] - 2026-12-01
 
 ### Security
