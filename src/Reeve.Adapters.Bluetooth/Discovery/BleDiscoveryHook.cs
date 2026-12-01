@@ -26,6 +26,7 @@ public sealed class BleDiscoveryHook : IAsyncDisposable, IDisposable
     private readonly CancellationTokenSource _workerCts = new();
 
     private int _queued;
+    private int _disposed;
 
     public BleDiscoveryHook(
         IBluetoothAdapterClient adapterClient,
@@ -176,8 +177,11 @@ public sealed class BleDiscoveryHook : IAsyncDisposable, IDisposable
             .TrimEnd('=');
     }
 
+    // The worker disposes the hook when it stops, and the DI container disposes the singleton again when the host
+    // shuts down; the second call must be a no-op, or it cancels a disposed CTS and the process aborts on every stop.
     public async ValueTask DisposeAsync()
     {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
         _adapterClient.AdvertisementReceived -= OnAdvertisementReceived;
         _channel.Writer.TryComplete();
         await _workerCts.CancelAsync();
@@ -187,6 +191,7 @@ public sealed class BleDiscoveryHook : IAsyncDisposable, IDisposable
 
     public void Dispose()
     {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
         _adapterClient.AdvertisementReceived -= OnAdvertisementReceived;
         _channel.Writer.TryComplete();
         _workerCts.Cancel();

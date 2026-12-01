@@ -23,10 +23,25 @@ public class BleDiscoveryHookTests : IDisposable
         _hook = new BleDiscoveryHook(_adapterClient, _logger);
     }
 
-    public void Dispose()
+    public void Dispose() => _hook.Dispose();
+
+    [Fact]
+    public async Task Disposing_after_the_worker_stopped_it_does_not_throw()
     {
-        try { _hook.Dispose(); }
-        catch (ObjectDisposedException) { }
+        // BluetoothWorker.StopAsync disposes the hook, then the DI container disposes the singleton on shutdown.
+        _hook.Dispose();
+
+        await FluentActions.Awaiting(() => _hook.DisposeAsync().AsTask()).Should().NotThrowAsync(
+            "a throw here escapes the host's DisposeAsync and aborts the adapter on every stop");
+    }
+
+    [Fact]
+    public async Task Disposing_twice_asynchronously_does_not_throw()
+    {
+        await _hook.DisposeAsync();
+
+        await FluentActions.Awaiting(() => _hook.DisposeAsync().AsTask()).Should().NotThrowAsync();
+        FluentActions.Invoking(_hook.Dispose).Should().NotThrow();
     }
 
 
