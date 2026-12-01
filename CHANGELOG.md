@@ -29,13 +29,15 @@ Not to be released before the hardware test below has passed.
 
 ### Added
 
-- A host BlueZ variant of the plugin, `reeve-plugin.host.json`. The adapter uses the host's `bluetoothd` over the
+- The **Bluetooth LE (host BlueZ)** plugin, `bluetooth-host`, published as `ghcr.io/reeve-iot/reeve-plugin-bt/bluetooth-host`
+  with the same version and adapter image as `bluetooth` (manifest `reeve-plugin.host.json`, the same plugin code
+  built with `BluetoothBlueZ=host`). The adapter uses the host's `bluetoothd` over the
   host's system bus, mounted read-only, and runs as uid 65532 with no capabilities, without host networking and
   without root. The host needs a user with uid 65532 and the D-Bus policy file
   `deploy/host-bluez/reeve-bluetooth.conf`, which denies that uid everything on `org.bluez` but the calls scanning
   needs (BlueZ's own policy lets every local user call it). The host powers the radio. A Reeve workload's
-  privileges are fixed in its manifest and every workload of a manifest is deployed, so the variant is a second
-  manifest of the same plugin rather than a parameter. Releases do not publish it yet; it is packed from source.
+  privileges are fixed in its manifest and every workload of a manifest is deployed, so it is a second plugin
+  rather than a parameter. It keeps its own bindkeys.
 - Tests of the adapter image without a radio (`tests/container/test-adapter-image.sh`), run in CI on amd64 and
   arm64: the user, capabilities and `no_new_privs` of every process under each variant's privileges, what a
   compromised adapter may write, discovery starting through the private and through a host bus, the D-Bus policies
@@ -45,6 +47,8 @@ Not to be released before the hardware test below has passed.
 
 ### Changed
 
+- The Release workflow packs, signs, validates and publishes both plugins from one tag. The job that holds the
+  signing key runs in the `release` environment.
 - The image's default user is `reeve` (uid 65532), for the host variant. The bundled variant starts as root as
   before, because its manifest declares `runAsRoot`; started by hand it needs `docker run --user 0`.
 - The image carries `libcap2-bin` (`capsh`), which the entrypoint uses to narrow capabilities.
@@ -95,6 +99,12 @@ Not checked without a radio. Run each with a real dongle before tagging a releas
 - [ ] Host, Kubernetes: the same on a node prepared as documented, with `runAsNonRoot` and `fsGroup` 65532.
 - [ ] Host: a bindkey volume from the bundled variant is taken over (files become uid 65532, mode 0600) and its
       keys still decode.
+- [ ] Both plugins install side by side from their OCI artifacts (`bluetooth`, `bluetooth-host`), each with its own
+      adapter instance.
+- [ ] Bundled without `NET_RAW`: run the bundled adapter with only `NET_ADMIN` and `NET_BIND_SERVICE` (drop
+      `NET_RAW` from `cap_add`, and from `BLUEZ_CAPS` in the entrypoint) and repeat the scan, connect, bindkey and
+      `bluetoothd`-restart checks above. If they all pass, remove `NET_RAW` from `reeve-plugin.json` and
+      `BLUEZ_CAPS` before tagging.
 
 ## [1.1.0] - 2026-12-01
 

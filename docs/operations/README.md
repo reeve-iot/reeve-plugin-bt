@@ -101,16 +101,32 @@ kernel offers it (Linux 5.13 or later with `landlock` in `/sys/kernel/security/l
 `Landlock on` or warns that it is off. To run the adapter without root at all, use the host BlueZ variant. The
 [architecture overview](../architecture/README.md#privileges) explains the details.
 
+Without Landlock the adapter still starts, and the capabilities are still narrowed as in the table, but the
+adapter and `dbus-daemon` may then write wherever root may in the container. What that loses: a compromised
+adapter could replace a program or library that `bluetoothd`'s restart loop runs (or that the entrypoint runs when
+Docker restarts the container), and so get `bluetoothd`'s `NET_ADMIN`, `NET_RAW` and `NET_BIND_SERVICE` on the
+host's network namespace. To check a node, read the adapter's log at start:
+
+```text
+[reeve-bt-entrypoint] launching adapter without capabilities (... Landlock on)
+[reeve-bt-entrypoint] WARNING: the kernel offers no Landlock here, ...
+```
+
+or run `cat /sys/kernel/security/lsm` on the node and look for `landlock`. With Kubernetes, the container
+runtime's seccomp profile must also let the `landlock_*` system calls through; the log line is the one to trust.
+
 ## Host BlueZ
 
-The host BlueZ variant (`reeve-plugin.host.json`) uses the host's `bluetoothd` instead of the bundled one, and
-runs the adapter as uid 65532 with no capabilities, without host networking and without root. Install it in place
-of the bundled variant, not next to it: both are the Bluetooth plugin.
+The **Bluetooth LE (host BlueZ)** plugin (`bluetooth-host`, OCI artifact
+`ghcr.io/reeve-iot/reeve-plugin-bt/bluetooth-host`, manifest `reeve-plugin.host.json`) uses the host's
+`bluetoothd` instead of a bundled one, and runs the adapter as uid 65532 with no capabilities, without host
+networking and without root. It is the same plugin code as **Bluetooth LE** (`bluetooth`) under another plugin type,
+released with it under the same version and with the same adapter image. Install it from the marketplace or from
+its OCI repository.
 
-Releases do not publish the host BlueZ variant yet; they publish the bundled one. Until they do, pack it from the
-release's source with `reeve-plugindev pack --manifest reeve-plugin.host.json` (see
-[CONTRIBUTING.md](../../CONTRIBUTING.md#plugin-package)), with the release's image digest stamped into the
-manifest.
+Both plugins can be installed in one Reeve, but not on one radio: the bundled `bluetoothd` must not share a radio
+with the host's. Each plugin keeps its own bindkeys, because Reeve stores a plugin's data under its type: moving
+sensors from `bluetooth` to `bluetooth-host` means setting their bindkeys again with **Set device bindkey**.
 
 Prepare every node that may run the adapter (with Kubernetes, every node the `nodeSelector` matches):
 

@@ -4,9 +4,9 @@ namespace Reeve.Plugins.Bluetooth;
 
 public class BluetoothPluginFactory : IPluginFactory
 {
-    public string PluginTypeId => "bluetooth";
-    public string DisplayName => "Bluetooth LE";
-    public string Description => "Connect Bluetooth Low Energy sensors and devices to Reeve through a local radio.";
+    public string PluginTypeId => BluetoothPluginVariant.PluginTypeId;
+    public string DisplayName => BluetoothPluginVariant.DisplayName;
+    public string Description => BluetoothPluginVariant.Description;
     public PluginCategory Category => PluginCategory.Input;
 
     public IReadOnlyList<string> RequestedPermissions =>

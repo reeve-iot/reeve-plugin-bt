@@ -83,8 +83,10 @@ def main():
     # --- Both variants are the same plugin; only the deployment's privileges and what follows from them differ. ---
     (bw,) = bundled_manifest["deployment"]["workloads"]
     (hw,) = host_manifest["deployment"]["workloads"]
-    top = lambda m: {k: v for k, v in m.items() if k not in ("displayName", "description", "deployment")}
-    check("the two manifests describe the same plugin", top(bundled_manifest) == top(host_manifest))
+    top = lambda m: {k: v for k, v in m.items() if k not in ("pluginTypeId", "displayName", "description", "deployment")}
+    check("the two manifests ship the same plugin code, permissions and floor", top(bundled_manifest) == top(host_manifest))
+    check("the two plugins have their own type ids",
+          bundled_manifest["pluginTypeId"] != host_manifest["pluginTypeId"])
     check("the host variant keeps the workload id the plugin sends commands to", hw["id"] == bw["id"] == "ble-adapter")
     for field in ("image", "kind", "volumes", "health", "extensions"):
         check(f"the host variant keeps the workload's {field}", hw[field] == bw[field])

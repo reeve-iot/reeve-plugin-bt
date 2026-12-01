@@ -144,8 +144,12 @@ too, and refuses the host variant as root, because uid 0 on the host's bus is ro
 
 A single manifest cannot offer both variants behind a parameter: Reeve fixes a workload's privileges in its
 manifest, deploys every workload a manifest declares for each plugin instance, and lets a parameter narrow only
-the network mode. Hence two manifests of the same plugin. `tests/manifest/test_manifests.py` checks that they
-differ in nothing else the plugin depends on.
+the network mode. Hence two plugins built from the same code: `bluetooth` (`reeve-plugin.json`) and
+`bluetooth-host` (`reeve-plugin.host.json`). The build property `BluetoothBlueZ` (`bundled` or `host`) picks the
+plugin type the factory declares; Reeve refuses a manifest whose `pluginTypeId` differs from the factory's, which
+CI and the Release workflow check with `reeve-plugindev validate`. `tests/manifest/test_manifests.py` checks that
+the two manifests differ in nothing else the plugin depends on. Reeve keeps a plugin's storage under its type, so
+the two plugins do not share bindkeys.
 
 The entrypoint restarts `bluetoothd` whenever it exits. The delay starts at two seconds, doubles up to a minute
 while it keeps exiting, and starts again from two seconds after a run that lasted a minute.

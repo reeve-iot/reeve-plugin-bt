@@ -6,7 +6,13 @@
     <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
     <EnableAotAnalyzer>true</EnableAotAnalyzer>
     <WarningsAsErrors>$(WarningsAsErrors);$(ReeveAotAnalyzerErrors)</WarningsAsErrors>
+    <BluetoothBlueZ Condition="'$(BluetoothBlueZ)' == ''">bundled</BluetoothBlueZ>
+    <DefineConstants Condition="'$(BluetoothBlueZ)' == 'host'">$(DefineConstants);HOST_BLUEZ</DefineConstants>
   </PropertyGroup>
+  <Target Name="CheckBluetoothBlueZ" BeforeTargets="CoreCompile">
+    <Error Condition="'$(BluetoothBlueZ)' != 'bundled' and '$(BluetoothBlueZ)' != 'host'"
+           Text="BluetoothBlueZ is '$(BluetoothBlueZ)'; it must be 'bundled' (the bluetooth plugin) or 'host' (the bluetooth-host plugin)." />
+  </Target>
 
   <ItemGroup>
     <InternalsVisibleTo Include="Reeve.Plugins.Bluetooth.Tests" />
