@@ -23,8 +23,8 @@ A store the adapter cannot read also stops it at start (`UnauthorizedAccessExcep
 `bindkeys.dat.key`), rather than loading empty and overwriting the keys later. In the host BlueZ variant that
 means the volume was not handed to group 65532: Reeve does that for `privileges.fsGroup`; a volume prepared by
 hand needs `chgrp -R 65532` and `chmod -R g+rwX` on it. In the bundled variant it means the store came from the
-host BlueZ variant, which leaves it to uid 65532; give it back to root with `chown 0:0` on both files (see
-[Host BlueZ](operations/README.md#host-bluez)).
+host BlueZ variant, which leaves it to uid 65532; give both files back to root with `chown 0:0`, from outside the
+adapter's container, whose root may not change owners (see [Host BlueZ](operations/README.md#host-bluez)).
 
 ### The entrypoint refuses to start (exit code 78)
 

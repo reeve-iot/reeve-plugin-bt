@@ -46,8 +46,8 @@ LANDLOCK_HANDLED=
 LANDLOCK=off
 
 # Prints the setpriv options that let a process read and execute anywhere but write only below the given
-# directories and to /dev/null, or nothing while Landlock is off. Below those directories it may do anything but
-# execute and make device nodes. The paths hold no blanks, so the caller may split the output on them.
+# directories and to /dev/null, or nothing while Landlock is off. Below those directories it may also create,
+# remove and rename files (but no device nodes). The paths hold no blanks, so the caller may split the output.
 landlock_opts() {
   [ "$LANDLOCK" = on ] || return 0
   rw=$(printf ',%s,' "$LANDLOCK_HANDLED" | sed -e 's/,execute,/,/; s/,make-char,/,/; s/,make-block,/,/; s/^,//; s/,$//')
@@ -70,7 +70,7 @@ probe_landlock() {
     fi
   done
   LANDLOCK=off
-  log "WARNING: the kernel offers no Landlock here, so the adapter and dbus-daemon may write wherever uid ${START_UID} may"
+  log "WARNING: the kernel offers no Landlock here, so the adapter and dbus-daemon may write wherever uid ${START_UID} may (with the bundled BlueZ, a compromised adapter could then reach bluetoothd's capabilities)"
 }
 
 # Runs a command with exactly the given capabilities (a comma-separated list, or empty for none) as permitted and
@@ -126,14 +126,20 @@ SOURCE=$(printf '%s' "${REEVE_BT_BLUEZ_SOURCE:-bundled}" | tr -d '[:space:]' | t
 START_UID=$(id -u)
 
 # The adapter writes its bindkey store and master key, and .NET writes below /tmp. The store's directory is created
-# here, because under Landlock the adapter may not create it.
+# here, because under Landlock the adapter may not create it. Only an absolute store path below / is writable;
+# the manifests set /data/bindkeys.dat through Bluetooth__BindkeyStorePath, the setting the entrypoint reads.
 STORE_PATH="${Bluetooth__BindkeyStorePath:-/var/lib/reeve-bluetooth/bindkeys.dat}"
-STORE_DIR="${STORE_PATH%/*}"
-mkdir -p "${STORE_DIR:-/}" 2>/dev/null || true
 ADAPTER_WRITES="/tmp"
-if [ -n "$STORE_DIR" ] && [ -d "$STORE_DIR" ] && [ "$STORE_DIR" != / ]; then
-  ADAPTER_WRITES="$ADAPTER_WRITES $STORE_DIR"
-fi
+case "$STORE_PATH" in
+  /?*/*)
+    STORE_DIR="${STORE_PATH%/*}"
+    mkdir -p "$STORE_DIR" 2>/dev/null || true
+    if [ -d "$STORE_DIR" ]; then
+      ADAPTER_WRITES="$ADAPTER_WRITES $STORE_DIR"
+    fi
+    ;;
+  *) log "WARNING: the bindkey store path '${STORE_PATH}' is not an absolute path below /; under Landlock the adapter cannot write it" ;;
+esac
 case "$ADAPTER_WRITES" in
   *[[:space:]]*[[:space:]]*) fail "the bindkey store path '${STORE_PATH}' must not contain blanks" ;;
 esac

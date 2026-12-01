@@ -127,8 +127,9 @@ decides what uid 65532 may do on the host's bus. BlueZ's own policy lets every l
 scanning needs: `ObjectManager.GetManagedObjects`, `Properties.Get` and `GetAll`, `Introspect`, and
 `Adapter1.SetDiscoveryFilter`, `GetDiscoveryFilters`, `StartDiscovery` and `StopDiscovery`. It cannot set a
 property (so it cannot power the radio: the host does), pair, connect, remove a device, or register an agent or a
-profile. The adapter sets `Powered` only on a radio that is off, and takes a refused `RemoveDevice` as done (the
-host's `bluetoothd` drops devices nobody paired by itself). The entrypoint confines the adapter with Landlock here
+profile. The adapter sets `Powered` only on a radio that is off. A refused `RemoveDevice` is a failed removal, so
+the adapter keeps watching the device; its object stays on the host until the host's `bluetoothd` drops it, which
+it does for a device nobody paired once it has been silent for `TemporaryTimeout` (30 s by default). The entrypoint confines the adapter with Landlock here
 too, and refuses the host variant as root, because uid 0 on the host's bus is root on the host.
 
 A single manifest cannot offer both variants behind a parameter: Reeve fixes a workload's privileges in its

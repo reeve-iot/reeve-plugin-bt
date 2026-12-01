@@ -169,8 +169,11 @@ reports `Degraded` with `AccessDenied` until the host powers it.
 
 Moving a bindkey volume from the host BlueZ variant back to the bundled one needs a hand: the host variant leaves
 the store owned by uid 65532 and readable by it only, which the bundled variant's root, holding no capability that
-overrides file permissions, cannot read. Give the files back to root (`chown 0:0 bindkeys.dat bindkeys.dat.key` on
-the volume), or remove them and let the plugin hand the keys to the adapter again.
+overrides file permissions, cannot read, and cannot `chown` either. Give the files back to root from outside the
+adapter, with a step that may change owners: on the Docker host, for example
+`docker run --rm --user 0 -v <volume>:/data busybox chown 0:0 /data/bindkeys.dat /data/bindkeys.dat.key`; on
+Kubernetes, a one-off root pod with `CHOWN` that mounts the claim. Or remove the files and let the plugin hand the
+keys to the adapter again.
 
 ## Configuration reference
 

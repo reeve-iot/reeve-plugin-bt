@@ -50,8 +50,8 @@ Not to be released before the hardware test below has passed.
 - The image carries `libcap2-bin` (`capsh`), which the entrypoint uses to narrow capabilities.
 - A bindkey store or master key the adapter does not own and cannot narrow to mode 0600 is rewritten as its own,
   so a store root wrote becomes the host variant's when Reeve gives the volume to its group. Moving it back to the
-  bundled variant needs a `chown 0:0` of both files.
-- The adapter powers the radio only when it is off, and takes a `RemoveDevice` that BlueZ refuses as done.
+  bundled variant needs a `chown 0:0` of both files, done outside the container (see the FAQ).
+- The adapter powers the radio only when it is off.
 - The private bus's machine id is fixed when the image is built, so the entrypoint no longer writes under `/etc`.
 
 ### Hardware test (4 December)

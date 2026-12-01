@@ -44,11 +44,11 @@ internal sealed class BlueZDeviceAdapter : IBleDevice
             await _adapter.RemoveDeviceAsync(_device.ObjectPath).ConfigureAwait(false);
             return true;
         }
-        // AccessDenied: on a host's bluetoothd (bluezSource=host) the adapter may not remove devices; the host's
-        // bluetoothd drops the ones nobody paired by itself, so there is nothing left to do either.
+        // On a host's bluetoothd (bluezSource=host) the host's D-Bus policy refuses RemoveDevice. The refusal
+        // propagates like any failed removal, so the tracker keeps watching the device, whose BlueZ object stays
+        // until the host's bluetoothd drops it.
         catch (DBusException ex) when (ex.ErrorName is "org.freedesktop.DBus.Error.UnknownObject"
                                            or "org.freedesktop.DBus.Error.UnknownMethod"
-                                           or "org.freedesktop.DBus.Error.AccessDenied"
                                            or "org.bluez.Error.DoesNotExist")
         {
             return true;
