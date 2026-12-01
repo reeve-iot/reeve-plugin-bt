@@ -146,7 +146,9 @@ public sealed partial class BluetoothPlugin
             return null;
         }
 
-        var friendlyName = !string.IsNullOrWhiteSpace(existing?.FriendlyName) ? existing!.FriendlyName : externalId;
+        var friendlyName = !string.IsNullOrWhiteSpace(existing?.FriendlyName) ? existing!.FriendlyName
+            : _evictedNames.TryRemove(externalId, out var evictedName) ? evictedName
+            : externalId;
 
         var upgraded = ClassifySensor(externalId, friendlyName, caps);
         if (upgraded is null || !MakeRoomInRegistry(externalId))

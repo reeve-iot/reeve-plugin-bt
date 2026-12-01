@@ -93,10 +93,10 @@ public sealed partial class BluetoothPlugin : IAdapterObservationConsumer, IAdap
             .ToDictionary(e => e.Key, e => e.Value, StringComparer.OrdinalIgnoreCase));
         Replace(_deviceRegistry, state.Devices
             .Where(e => e.Value is not DiscoveredUnknownDevice || IsBleAddress(e.Key))
-            .OrderBy(e => e.Value is DiscoveredUnknownDevice ? 1 : 0)
             .Take(MaxTrackedDevices)
             .ToDictionary(e => e.Key, e => e.Value, StringComparer.OrdinalIgnoreCase));
         _registryHeard.Clear();
+        _evictedNames.Clear();
         foreach (var key in _bindkeySynced.Keys)
         {
             if (!_adapterKeyBySource.ContainsKey(key)) _bindkeySynced.TryRemove(key, out _);

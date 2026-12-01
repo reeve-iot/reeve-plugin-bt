@@ -70,18 +70,52 @@ public sealed class BluetoothUntrustedRadioInputTests
     }
 
     [Fact]
-    public async Task DeviceRegistry_IsBounded_AndKeepsClassifiedSensors()
+    public async Task DeviceRegistry_IsBounded_AndKeepsASensorThatKeepsAdvertising()
     {
+        var adapterKey = new AdapterSecretEncryptor().PublicKeyHex;
         await _plugin.IngestDiscoveredDeviceAsync(SensorDiscovery(Mac));
 
-        for (var i = 0; i < BluetoothPlugin.MaxTrackedDevices + 200; i++)
+        for (var i = 0; i < 2 * BluetoothPlugin.MaxTrackedDevices; i++)
         {
             await _plugin.IngestDiscoveredDeviceAsync(new DiscoveredDeviceMessage(RandomStaticAddress(i), "Unknown"));
+            if (i % 500 == 0)
+                await _plugin.IngestDeviceStateAsync(BleState.WithAdapterKey(Mac, adapterKey, ("temperature", 20.0)));
         }
 
         _plugin.DiscoveredDevices.Count.Should().BeLessThanOrEqualTo(BluetoothPlugin.MaxTrackedDevices);
-        _plugin.DiscoveredDevices.Should().ContainKey(Mac, "a flood of unclassified devices does not evict a sensor");
+        _plugin.DiscoveredDevices.Should().ContainKey(Mac, "a flood of unclassified devices does not evict a sensor still heard");
         _plugin.DiscoveredDevices[Mac].Should().BeOfType<DiscoveredSensorDevice>();
+    }
+
+    [Fact]
+    public async Task ConcurrentFrames_KeepTheBounds()
+    {
+        var adapterKey = new AdapterSecretEncryptor().PublicKeyHex;
+        await Parallel.ForAsync(0, 12_000, new ParallelOptions { MaxDegreeOfParallelism = 8 }, async (i, ct) =>
+        {
+            var mac = RandomStaticAddress(i);
+            await _plugin.IngestDiscoveredDeviceAsync(new DiscoveredDeviceMessage(mac, "Unknown"), ct);
+            await _plugin.IngestDeviceStateAsync(BleState.WithAdapterKey(mac, adapterKey), ct);
+        });
+
+        _plugin.DiscoveredDevices.Count.Should().BeLessThanOrEqualTo(BluetoothPlugin.MaxTrackedDevices + 8);
+        _plugin.TrackedAdapterKeyCount.Should().BeLessThanOrEqualTo(BluetoothPlugin.MaxTrackedDevices + 8);
+    }
+
+    [Fact]
+    public async Task ASensorEvictedByAFlood_KeepsItsNameWhenItReturns()
+    {
+        var sink = (RecordingDeviceEventSink)_host.DeviceEvents;
+        var adapterKey = new AdapterSecretEncryptor().PublicKeyHex;
+        await _plugin.IngestDiscoveredDeviceAsync(SensorDiscovery(Mac));
+        for (var i = 0; i < BluetoothPlugin.MaxTrackedDevices + 10; i++)
+            await _plugin.IngestDiscoveredDeviceAsync(new DiscoveredDeviceMessage(RandomStaticAddress(i), "Unknown"));
+        _plugin.DiscoveredDevices.Should().NotContainKey(Mac);
+
+        await _plugin.IngestDeviceStateAsync(BleState.WithAdapterKey(Mac, adapterKey, ("temperature", 20.0)));
+
+        _plugin.DiscoveredDevices[Mac].FriendlyName.Should().Be("Thermometer");
+        sink.Discovered.Where(d => d.SourceId == Mac).Should().OnlyContain(d => d.FriendlyName == "Thermometer");
     }
 
     [Fact]

@@ -45,10 +45,20 @@ public class FileBindkeyStore : IBindkeyStore
     private const UnixFileMode OwnerOnly = UnixFileMode.UserRead | UnixFileMode.UserWrite;
 
     // A store written by an earlier version may have been created with the process umask.
+    // It is best effort: on a read-only or root-squashed volume the store still loads.
     private static void RestrictToOwner(string path)
     {
-        if (!OperatingSystem.IsWindows() && (File.GetUnixFileMode(path) & ~OwnerOnly) != 0)
-            File.SetUnixFileMode(path, OwnerOnly);
+        if (OperatingSystem.IsWindows())
+            return;
+
+        try
+        {
+            if ((File.GetUnixFileMode(path) & ~OwnerOnly) != 0)
+                File.SetUnixFileMode(path, OwnerOnly);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+        }
     }
 
     // The master key and the store are created readable by their owner alone from the first byte, rather than

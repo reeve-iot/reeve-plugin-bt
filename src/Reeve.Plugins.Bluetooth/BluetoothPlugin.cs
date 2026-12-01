@@ -46,6 +46,12 @@ public sealed partial class BluetoothPlugin : IInputPlugin, IInstanceActionFlowP
 
     private long _registryClock;
 
+    // The names of classified devices the registry dropped, so a device that returns keeps its name. Bounded by
+    // clearing it when it fills.
+    private readonly ConcurrentDictionary<string, string> _evictedNames = new(StringComparer.OrdinalIgnoreCase);
+
+    private readonly Lock _capacityGate = new();
+
     private IWorkloadCommandSender? _commandSender;
 
     private Meter? _meter;
@@ -108,8 +114,11 @@ public sealed partial class BluetoothPlugin : IInputPlugin, IInstanceActionFlowP
                 ? new AdapterKeyEntry(pubKey, learnedAtUtc)
                 : held);
 
-        if (IsBleAddress(sourceId) && MakeRoomInRegistry(sourceId))
-            _deviceRegistry.TryAdd(sourceId, new DiscoveredUnknownDevice(sourceId, sourceId, null));
+        if (IsBleAddress(sourceId) && !_deviceRegistry.ContainsKey(sourceId) && MakeRoomInRegistry(sourceId))
+        {
+            var name = _evictedNames.TryRemove(sourceId, out var held) ? held : sourceId;
+            _deviceRegistry.TryAdd(sourceId, new DiscoveredUnknownDevice(sourceId, name, null));
+        }
         return pubKey;
     }
 
@@ -359,44 +368,56 @@ public sealed partial class BluetoothPlugin : IInputPlugin, IInstanceActionFlowP
 
     internal static bool IsBleAddress(string? value) => value is not null && BleAddressRegex.IsMatch(value);
 
-    // Marks a device as just heard and, when the registry is full and the device is new to it, evicts the device
-    // heard least recently, preferring an unclassified one. A real sensor advertises every few seconds, so it stays;
-    // a transmitter cycling through addresses only displaces its own earlier addresses.
+    // Marks a device as just heard and, when the registry is full and the device is new to it, evicts the devices
+    // heard least recently until there is room. A real sensor advertises every few seconds, so it stays; a
+    // transmitter cycling through addresses only displaces its own earlier addresses. Eviction is serialised, so
+    // concurrent frames overshoot the bound by at most the number of callers at that moment, never cumulatively.
     private bool MakeRoomInRegistry(string sourceId)
     {
         _registryHeard[sourceId] = Interlocked.Increment(ref _registryClock);
         if (_deviceRegistry.ContainsKey(sourceId) || _deviceRegistry.Count < MaxTrackedDevices)
             return true;
 
-        KeyValuePair<string, TypedDiscoveredDevice>? oldestUnknown = null, oldest = null;
-        long oldestUnknownHeard = long.MaxValue, oldestHeard = long.MaxValue;
-        foreach (var entry in _deviceRegistry)
+        lock (_capacityGate)
         {
-            if (string.Equals(entry.Key, sourceId, StringComparison.OrdinalIgnoreCase))
-                continue;
-
-            var heard = _registryHeard.TryGetValue(entry.Key, out var h) ? h : 0;
-            if (heard < oldestHeard)
+            while (_deviceRegistry.Count >= MaxTrackedDevices)
             {
-                oldest = entry;
-                oldestHeard = heard;
+                KeyValuePair<string, TypedDiscoveredDevice>? oldest = null;
+                var oldestHeard = long.MaxValue;
+                foreach (var entry in _deviceRegistry)
+                {
+                    if (string.Equals(entry.Key, sourceId, StringComparison.OrdinalIgnoreCase))
+                        continue;
+
+                    var heard = _registryHeard.TryGetValue(entry.Key, out var h) ? h : 0;
+                    if (heard < oldestHeard)
+                    {
+                        oldest = entry;
+                        oldestHeard = heard;
+                    }
+                }
+
+                if (oldest is not { } victim)
+                    break;
+
+                if (!_deviceRegistry.TryRemove(victim))
+                    continue;
+
+                _registryHeard.TryRemove(victim.Key, out _);
+                if (victim.Value is not DiscoveredUnknownDevice
+                    && !string.Equals(victim.Value.FriendlyName, victim.Key, StringComparison.OrdinalIgnoreCase))
+                {
+                    if (_evictedNames.Count >= MaxTrackedDevices) _evictedNames.Clear();
+                    _evictedNames[victim.Key] = victim.Value.FriendlyName;
+                }
             }
 
-            if (entry.Value is DiscoveredUnknownDevice && heard < oldestUnknownHeard)
+            if (_registryHeard.Count > 2 * MaxTrackedDevices)
             {
-                oldestUnknown = entry;
-                oldestUnknownHeard = heard;
-            }
-        }
-
-        if ((oldestUnknown ?? oldest) is { } victim && _deviceRegistry.TryRemove(victim))
-            _registryHeard.TryRemove(victim.Key, out _);
-
-        if (_registryHeard.Count > 2 * MaxTrackedDevices)
-        {
-            foreach (var key in _registryHeard.Keys)
-            {
-                if (!_deviceRegistry.ContainsKey(key)) _registryHeard.TryRemove(key, out _);
+                foreach (var key in _registryHeard.Keys)
+                {
+                    if (!_deviceRegistry.ContainsKey(key)) _registryHeard.TryRemove(key, out _);
+                }
             }
         }
 
@@ -408,15 +429,24 @@ public sealed partial class BluetoothPlugin : IInputPlugin, IInstanceActionFlowP
         if (_adapterKeyBySource.ContainsKey(sourceId) || _adapterKeyBySource.Count < MaxTrackedDevices)
             return;
 
-        KeyValuePair<string, AdapterKeyEntry>? oldest = null;
-        foreach (var entry in _adapterKeyBySource)
+        lock (_capacityGate)
         {
-            if (oldest is null || entry.Value.LastSeenUtc < oldest.Value.Value.LastSeenUtc)
-                oldest = entry;
-        }
+            while (_adapterKeyBySource.Count >= MaxTrackedDevices)
+            {
+                KeyValuePair<string, AdapterKeyEntry>? oldest = null;
+                foreach (var entry in _adapterKeyBySource)
+                {
+                    if (oldest is null || entry.Value.LastSeenUtc < oldest.Value.Value.LastSeenUtc)
+                        oldest = entry;
+                }
 
-        if (oldest is { } victim && _adapterKeyBySource.TryRemove(victim))
-            _bindkeySynced.TryRemove(victim.Key, out _);
+                if (oldest is not { } victim)
+                    break;
+
+                if (_adapterKeyBySource.TryRemove(victim))
+                    _bindkeySynced.TryRemove(victim.Key, out _);
+            }
+        }
     }
 
     private const string BindkeysViewId = "bindkeys";
