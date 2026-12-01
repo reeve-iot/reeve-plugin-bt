@@ -57,6 +57,32 @@ public sealed class FileBindkeyStoreTests : IDisposable
     }
 
     [Fact]
+    public void ACorruptStore_LoadsEmpty()
+    {
+        NewStore().SetBindkey("A4:C1:38:12:34:56", new byte[16]);
+        File.WriteAllText(Path.Combine(_dir, "bindkeys.dat"), "{ not json");
+
+        NewStore().GetBindkey("A4:C1:38:12:34:56").Should().BeNull();
+    }
+
+    // The adapter runs as an unprivileged user. A store it cannot read must not load empty, because the next save
+    // would replace every key in it.
+    [Fact]
+    [UnsupportedOSPlatform("windows")]
+    public void AStoreTheAdapterCannotRead_FailsTheStart()
+    {
+        Assert.SkipWhen(Environment.IsPrivilegedProcess, "root reads the file whatever its mode");
+        NewStore().SetBindkey("A4:C1:38:12:34:56", new byte[16]);
+        var store = Path.Combine(_dir, "bindkeys.dat");
+        File.SetUnixFileMode(store, UnixFileMode.None);
+
+        var start = () => NewStore();
+
+        start.Should().Throw<UnauthorizedAccessException>();
+        File.GetUnixFileMode(store).Should().Be(UnixFileMode.None);
+    }
+
+    [Fact]
     public void AdvertisedNames_CannotForgeLogLines() =>
         BleDiscoveryHook.ForLog("Sensor\r\n[ERR] forged\u2028line\u202E").Should().Be("Sensor??[ERR] forged?line?");
 }
