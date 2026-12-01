@@ -19,19 +19,49 @@ that parses but does not answer is retried and logged as a failed connect instea
 Check that `REEVE_GATEWAY_URL`, `REEVE_WORKLOAD_TOKEN`, `REEVE_SPEC_HASH` and `REEVE_INSTANCE_ID` are set on the
 adapter, and that the bindkey volume is mounted writable at `/data`.
 
+A store the adapter cannot read also stops it at start (`UnauthorizedAccessException` on `bindkeys.dat` or
+`bindkeys.dat.key`), rather than loading empty and overwriting the keys later. In the host BlueZ variant that
+means the volume was not handed to group 65532: Reeve does that for `privileges.fsGroup`; a volume prepared by
+hand needs `chgrp -R 65532` and `chmod -R g+rwX` on it.
+
+### The entrypoint refuses to start (exit code 78)
+
+The entrypoint found a configuration it will not run, and its log says which:
+
+- "needs the container to start as root": the bundled variant was started as another user. The image's default
+  user is 65532, for the host BlueZ variant; Reeve starts the bundled variant as root because its manifest
+  declares `runAsRoot`, and by hand it is `docker run --user 0`.
+- "a D-Bus socket is mounted": the bundled variant found a host system bus at `/run/dbus`. Its processes run as
+  uid 0, which is root on the host's bus. Remove the mount, or use the host BlueZ variant.
+- "runs as root": the host BlueZ variant was started as root. It runs as uid 65532 only; under Reeve that is what
+  `reeve-plugin.host.json` asks for.
+- "no D-Bus socket": the host BlueZ variant found no `system_bus_socket` in the mounted directory. Check the
+  `dbusHostPath` parameter and that the host runs `dbus-daemon`.
+
 ### `l2cap EADDRINUSE`, or bluetoothd cannot register the controller
 
 A `bluetoothd` on the host is bound to the same radio, or the container lacks `NET_BIND_SERVICE`, which the
-bundled `bluetoothd` needs for the privileged L2CAP channels it opens.
+bundled `bluetoothd` needs for the privileged L2CAP channels it opens (SDP and ATT over BR/EDR).
 
-Stop the host's `bluetoothd` for that radio, and run the adapter with host networking and `NET_ADMIN`, `NET_RAW`
-and `NET_BIND_SERVICE`.
+Stop the host's `bluetoothd` for that radio, or switch to the host BlueZ variant, which uses it. Run the bundled
+variant with host networking and `NET_ADMIN`, `NET_RAW` and `NET_BIND_SERVICE`.
+
+### The host BlueZ variant cannot reach org.bluez
+
+The adapter's log shows `AccessDenied`, a refused or reset D-Bus connection, or `ServiceUnknown` for `org.bluez`.
+
+- `AccessDenied`: the host's D-Bus policy does not let uid 65532 call `org.bluez`. Install
+  `deploy/host-bluez/reeve-bluetooth.conf` in `/etc/dbus-1/system.d/` and reload the bus.
+- A refused or reset connection: the host has no user with uid 65532, and `dbus-daemon` refuses uids it does not
+  know. Create one (see [Host BlueZ](operations/README.md#host-bluez)). With Kubernetes user namespaces
+  (`security.userNamespace`) the bus sees another uid; turn them off for the adapter.
+- `ServiceUnknown`: `bluetoothd` is not running on the host. Start it (`systemctl enable --now bluetooth`).
 
 ### The adapter reports Degraded
 
 BLE discovery is not running. The health report's last error says why: no Bluetooth adapter was found (the
 adapter runs on a node without a radio, or the dongle was unplugged or reset), `bluetoothd` left the bus, the
-radio was powered off, or the container lacks `NET_ADMIN` or `NET_RAW`. The adapter keeps retrying and returns
+radio was powered off, or the bundled variant's container lacks `NET_ADMIN` or `NET_RAW`. The adapter keeps retrying and returns
 to `Online` by itself once the radio is back. While it is degraded, the Bluetooth plugin's health is `Degraded`
 with the same reason.
 

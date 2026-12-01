@@ -1,0 +1,172 @@
+{
+  "pluginTypeId": "bluetooth",
+  "displayName": "Bluetooth LE (host BlueZ)",
+  "description": "Connect Bluetooth Low Energy sensors and devices to Reeve through the host's BlueZ (bluetoothd), without root.",
+  "version": "REPLACED_BY_CI",
+  "dllAssetName": "Reeve.Plugins.Bluetooth.dll",
+  "sha256": "REPLACED_BY_CI",
+  "capabilities": [
+    "input"
+  ],
+  "minBackendVersion": "1.1.0",
+  "permissions": [
+    {
+      "code": "storage",
+      "required": true
+    },
+    {
+      "code": "workloads.deploy",
+      "required": true
+    },
+    {
+      "code": "workloads.command",
+      "required": true
+    }
+  ],
+  "deployment": {
+    "schemaVersion": 1,
+    "workloads": [
+      {
+        "id": "ble-adapter",
+        "displayName": "Bluetooth LE adapter (host BlueZ)",
+        "image": {
+          "ref": "ghcr.io/reeve-iot/reeve-plugin-bt/bluetooth-adapter",
+          "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ]
+        },
+        "kind": "single-node",
+        "privileges": {
+          "hostDbus": true,
+          "fsGroup": 65532
+        },
+        "volumes": [
+          {
+            "id": "bindkeys",
+            "mountPath": "/data",
+            "size": "64Mi",
+            "criticality": "recoverable",
+            "description": "The adapter's bindkey store. If it is lost, encrypted sensors stay undecoded until the plugin has handed their keys back.",
+            "accessMode": "rwo"
+          }
+        ],
+        "health": {
+          "mode": "adapter-session",
+          "heartbeatSeconds": 30
+        },
+        "extensions": {
+          "reeve": {
+            "protocol": {
+              "version": "1",
+              "minSupported": "1"
+            }
+          }
+        },
+        "env": [
+          {
+            "name": "REEVE_GATEWAY_URL",
+            "from": "bootstrap:gatewayUrl"
+          },
+          {
+            "name": "REEVE_WORKLOAD_TOKEN",
+            "from": "bootstrap:workloadToken"
+          },
+          {
+            "name": "REEVE_SPEC_HASH",
+            "from": "bootstrap:specHash"
+          },
+          {
+            "name": "REEVE_INSTANCE_ID",
+            "from": "bootstrap:instanceId"
+          },
+          {
+            "name": "REEVE_BT_BLUEZ_SOURCE",
+            "from": "literal:host"
+          },
+          {
+            "name": "REEVE_BT_HOST_DBUS_DIR",
+            "from": "parameter:dbusHostPath"
+          },
+          {
+            "name": "Bluetooth__AdapterName",
+            "from": "parameter:adapterName"
+          },
+          {
+            "name": "Bluetooth__MinRssiDbm",
+            "from": "parameter:minRssiDbm"
+          },
+          {
+            "name": "Bluetooth__OfflineTimeoutMinutes",
+            "from": "parameter:offlineTimeoutMinutes"
+          },
+          {
+            "name": "Bluetooth__RawAdvertisementLogging",
+            "from": "parameter:rawAdvertisementLogging"
+          },
+          {
+            "name": "Bluetooth__BindkeyStorePath",
+            "from": "literal:/data/bindkeys.dat"
+          }
+        ],
+        "parameters": [
+          {
+            "name": "nodeSelector",
+            "type": "nodeSelector",
+            "displayName": "BLE node (optional)",
+            "description": "Kubernetes does not know which nodes carry a Bluetooth radio and run bluetoothd: left empty, the adapter may land on any node, including one without them, where it reports Degraded. Label the nodes that run bluetoothd with a radio and set the selector (e.g. reeve-iot.dev/ble=true); pin to one node when the bindkey volume is node-local.",
+            "required": false
+          },
+          {
+            "name": "dbusHostPath",
+            "type": "text",
+            "displayName": "Host D-Bus directory",
+            "description": "The host directory that holds the system bus socket (system_bus_socket). It is mounted read-only at the same path in the container. Most distributions use /var/run/dbus, a link to /run/dbus.",
+            "required": false,
+            "default": "/var/run/dbus"
+          },
+          {
+            "name": "adapterName",
+            "type": "text",
+            "displayName": "Adapter",
+            "description": "BlueZ HCI adapter on the host. 'auto' (default) picks the first adapter the host's bluetoothd exposes, because the hciN index can change across restarts. Set a specific hciN (e.g. hci0) only to force a particular radio.",
+            "required": false,
+            "default": "auto"
+          },
+          {
+            "name": "minRssiDbm",
+            "type": "integer",
+            "displayName": "Minimum RSSI (dBm)",
+            "required": false,
+            "default": -100,
+            "hint": "Ignore advertisements weaker than this"
+          },
+          {
+            "name": "offlineTimeoutMinutes",
+            "type": "integer",
+            "displayName": "Offline timeout (min)",
+            "required": false,
+            "default": 10,
+            "hint": "Minutes without an advertisement before a device is marked offline"
+          },
+          {
+            "name": "rawAdvertisementLogging",
+            "type": "boolean",
+            "displayName": "Log raw advertisements",
+            "required": false,
+            "default": false,
+            "hint": "Log each device announcement and each device going offline, for debugging"
+          }
+        ],
+        "hostRequirements": [
+          {
+            "kind": "dbus-service",
+            "name": "org.bluez",
+            "description": "The host runs dbus-daemon and bluetoothd, and its D-Bus policy lets uid 65532 call org.bluez (deploy/host-bluez/reeve-bluetooth.conf)."
+          }
+        ]
+      }
+    ]
+  }
+}

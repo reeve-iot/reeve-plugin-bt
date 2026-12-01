@@ -13,7 +13,7 @@ published Reeve SDK packages.
 ```mermaid
 graph LR
     subgraph Host with BLE radio
-        BlueZ["bundled BlueZ<br/>(private D-Bus)"] <--> Adapter["Adapter<br/>(Reeve.Adapters.Bluetooth)"]
+        BlueZ["bundled BlueZ (private D-Bus)<br/>or the host's BlueZ (host D-Bus)"] <--> Adapter["Adapter<br/>(Reeve.Adapters.Bluetooth)"]
     end
     Adapter <-->|session: discovery, state, health, commands| Gateway["Workload gateway<br/>(Reeve backend)"]
     Gateway --> Sink["Session sink<br/>devices and candidates"]
@@ -28,20 +28,82 @@ frames, which Reeve hands to it, and keeps its state in Reeve's plugin storage.
 
 | Part | Kind | Responsibility |
 |---|---|---|
-| `Reeve.Adapters.Bluetooth` | container image | Runs where the radio is. Drives its own BlueZ over D-Bus, tracks advertisements, decodes MiBeacon and BTHome, stores bindkeys, and talks to the gateway. Sends discovery, device state and health frames, and answers `configure` commands. |
+| `Reeve.Adapters.Bluetooth` | container image | Runs where the radio is. Drives its own BlueZ, or the host's, over D-Bus, tracks advertisements, decodes MiBeacon and BTHome, stores bindkeys, and talks to the gateway. Sends discovery, device state and health frames, and answers `configure` commands. |
 | `Reeve.Plugins.Bluetooth` | in-process plugin (OCI artifact) | Holds no D-Bus or BlueZ code. Turns the adapter's frames into devices, stores bindkeys through Reeve's object storage and sends them to the adapter. |
 | `deploy/usbip-attach-host.sh` | host script | Attaches a USB/IP-exported dongle on the adapter's host. |
+| `deploy/host-bluez/reeve-bluetooth.conf` | host D-Bus policy | Lets the host variant's adapter (uid 65532) call the host's `org.bluez`. |
 
 ## The adapter
 
 ### Container
 
-The adapter is a `single-node` workload with host networking, because the kernel's Bluetooth HCI socket belongs
-to the host's network namespace. Its entrypoint starts a private `dbus-daemon` and the bundled `bluetoothd`,
-unblocks rfkill and raises the HCI link, then starts the adapter process. The bus exists only inside the
-container. Its policy is permissive because `bluetoothd` and the adapter are its only peers and both run as
-root. `bluetoothd` opens privileged L2CAP channels (ATT and SDP), which is why the container needs
-`NET_BIND_SERVICE`.
+The adapter is a `single-node` workload. It ships in two variants of the plugin manifest, which share the plugin,
+the image, the workload id and every setting, and differ only in where BlueZ comes from and so in the privileges
+the workload declares:
+
+| Variant | Manifest | BlueZ | Container |
+|---|---|---|---|
+| Bundled (default) | `reeve-plugin.json` | a private `dbus-daemon` and the bundled `bluetoothd` inside the container | starts as root, host networking, `NET_ADMIN`, `NET_RAW`, `NET_BIND_SERVICE` |
+| Host BlueZ | `reeve-plugin.host.json` | the host's `bluetoothd`, over the host's system bus mounted read-only at `/var/run/dbus` | uid 65532, no capabilities, no host networking |
+
+The entrypoint reads the variant from `REEVE_BT_BLUEZ_SOURCE` (`bundled` or `host`), which each manifest sets as
+a literal. In the bundled variant the bundled `bluetoothd` needs host networking, because the kernel's Bluetooth
+sockets exist only in the host's network namespace. The entrypoint starts the private `dbus-daemon` and the
+bundled `bluetoothd`, unblocks rfkill and raises the HCI link, then becomes the adapter process (PID 1). The bus
+exists only inside the container. In the host variant the entrypoint starts neither and becomes the adapter at
+once.
+
+### Privileges
+
+Reeve starts a workload with every capability dropped except those its manifest declares, with `no_new_privs`
+set (Docker `no-new-privileges`, Kubernetes `allowPrivilegeEscalation: false`), and as root only when it declares
+`runAsRoot`. A manifest may declare only `NET_ADMIN`, `NET_RAW`, `NET_BIND_SERVICE` and `SYS_ADMIN`, so a container
+that starts as root cannot change user: that needs `SETUID` and `SETGID`. File capabilities and setuid binaries do
+not help either, because `no_new_privs` ignores them.
+
+In the bundled variant the entrypoint therefore narrows capabilities per process instead of changing user. It
+runs each process through `setpriv --no-new-privs` and `capsh --caps=...`, which leave the process exactly the
+capabilities it needs as permitted and effective set, and none inheritable or ambient:
+
+| Process | User | Capabilities |
+|---|---|---|
+| `bluetoothd` and the loop that restarts it | uid 0 | `NET_ADMIN`, `NET_RAW`, `NET_BIND_SERVICE` |
+| `dbus-daemon` (private bus) | uid 0 | none |
+| the .NET adapter (PID 1) | uid 0 | none |
+
+With `no_new_privs` set, a process whose permitted set was emptied gets nothing back when it executes another
+program, not even as root: the kernel caps the new program's capabilities at the old permitted set. The bounding
+set stays the container's (`CapBnd` 0x3400), because dropping it needs `CAP_SETPCAP`, which a manifest cannot
+declare; it gives nothing to a process with an empty permitted set under `no_new_privs`. The adapter, which parses
+untrusted radio input and talks to the network, so holds no capability at all. It still runs as uid 0, and owns
+the files in the container that root owns.
+
+`bluetoothd` needs `NET_ADMIN` for the kernel's Bluetooth management socket and `NET_BIND_SERVICE` for the L2CAP
+PSMs below 0x1001 it listens on: SDP on PSM 1 and ATT over BR/EDR on PSM 31. Without `NET_BIND_SERVICE` it cannot
+create the GATT database of a dual-mode controller and does not register the controller, whatever
+`ControllerMode` says, because it reads the controller's BR/EDR setting before its own request to turn BR/EDR off
+has completed. BlueZ's own systemd unit keeps the same two (`CapabilityBoundingSet=CAP_NET_ADMIN
+CAP_NET_BIND_SERVICE`). `NET_RAW` is kept for raw HCI access; BlueZ 5.85's `bluetoothd` opens no raw HCI socket,
+so it is a candidate for removal once a hardware test shows the bundled stack works without it. `bluetoothd`
+runs without `--experimental`: that flag enables only D-Bus interfaces the adapter does not use (advertisement
+monitors, `ConnectDevice`, `PreferredBearer`).
+
+The private bus admits uid 0 only, lets it own `org.bluez` and no other name, and lets it call `org.bluez` and the
+bus itself. The entrypoint refuses to start the bundled stack when a host system bus is mounted at `/run/dbus`
+(uid 0 on the host's bus is root on the host), when the container does not start as root, and when `setpriv` or
+`capsh` is missing.
+
+In the host variant the whole container runs as uid 65532 (`reeve`, the image's `USER`) with no capabilities and
+an empty bounding set. Kubernetes runs it with `runAsNonRoot` and the image's numeric user; Docker with
+`--user 65532:65532`. The bindkey volume is handed to group 65532 (`privileges.fsGroup`). The host's D-Bus policy
+decides what uid 65532 may do on the host's bus; `deploy/host-bluez/reeve-bluetooth.conf` lets it call
+`org.bluez.Adapter1`, `ObjectManager`, `Properties` and `Introspectable` on `org.bluez` and nothing else. The
+entrypoint refuses the host variant as root, because uid 0 on the host's bus is root on the host.
+
+A single manifest cannot offer both variants behind a parameter: Reeve fixes a workload's privileges in its
+manifest, deploys every workload a manifest declares for each plugin instance, and lets a parameter narrow only
+the network mode. Hence two manifests of the same plugin. `tests/manifest/test_manifests.py` checks that they
+differ in nothing else the plugin depends on.
 
 The entrypoint restarts `bluetoothd` whenever it exits. The delay starts at two seconds, doubles up to a minute
 while it keeps exiting, and starts again from two seconds after a run that lasted a minute.
@@ -191,6 +253,11 @@ The adapter's `FileBindkeyStore` encrypts each key with AES-GCM under a random 2
 sibling `<path>.key` file (mode 0600). The store is replaced by writing a new file and renaming it over the old
 one, so an interrupted write cannot corrupt it.
 
+A file the adapter cannot narrow to mode 0600 because it does not own it (a store written by root under an
+earlier version, which the host variant's `fsGroup` hands to group 65532 as 0660) is rewritten the same way, so it
+becomes the adapter's own. A store the adapter cannot read fails the start instead of loading empty, because the
+next save would replace every key in it; a corrupt store still loads empty.
+
 ### Several backend replicas
 
 With several replicas, one holds the adapter's session and the others observe its frames. An observing replica
@@ -210,8 +277,11 @@ learned from the other.
 
 ## Rules
 
-- The plugin never uses D-Bus or BlueZ. The adapter's only connection outside its container is its gateway
-  session.
+- The plugin never uses D-Bus or BlueZ. The adapter's only connections outside its container are its gateway
+  session and, in the host variant, the host's system bus.
+- No process of the adapter holds a capability it does not need, and none runs without `no_new_privs`. The
+  adapter itself holds none. The host variant never runs as root. `tests/container/test-adapter-image.sh` checks
+  every process of both variants.
 - The adapter runs JIT-compiled and untrimmed. Its D-Bus library builds proxies with `Reflection.Emit`, which
   the trim and AOT analyzers cannot see.
 - A bindkey is never sent unencrypted, never logged and never stored in a checkpoint.

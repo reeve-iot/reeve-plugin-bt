@@ -1,0 +1,9 @@
+# The adapter image under test, plus Python and jeepney for tests/container/dbus_probe.py. Nothing else changes:
+# the entrypoint, the users and the packages the tests inspect are the image's own.
+ARG IMAGE
+FROM ${IMAGE}
+USER 0
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends python3-jeepney \
+    && rm -rf /var/lib/apt/lists/*
+USER 65532:65532
