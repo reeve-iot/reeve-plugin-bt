@@ -1,6 +1,6 @@
 using Microsoft.Extensions.Options;
-using Linux.Bluetooth;
-using Tmds.DBus;
+using Reeve.Adapters.Bluetooth.BlueZ;
+using Tmds.DBus.Protocol;
 
 namespace Reeve.Adapters.Bluetooth;
 
@@ -13,6 +13,7 @@ public class BlueZAdapterClient : IBluetoothAdapterClient, IDisposable
 
     private static readonly TimeSpan TrackerSweepInterval = TimeSpan.FromMinutes(1);
     private const string BlueZService = "org.bluez";
+    private const string AdapterPathPrefix = "/org/bluez/";
 
     public event EventHandler<BleSighting>? AdvertisementReceived;
 
@@ -29,28 +30,36 @@ public class BlueZAdapterClient : IBluetoothAdapterClient, IDisposable
         if (Volatile.Read(ref _session) != null) return;
 
         ScanSession? session = null;
+        DBusConnection? connection = null;
         try
         {
-            var adapter = await ResolveAdapterAsync();
-            session = new ScanSession(adapter, new BleAdvertisementTracker(
+            connection = new DBusConnection(DBusAddress.System
+                ?? throw new InvalidOperationException("The D-Bus system bus address is not known."));
+            await connection.ConnectAsync();
+            var objectManager = new ObjectManager(connection, BlueZService, "/");
+            var adapter = await ResolveAdapterAsync(connection, objectManager);
+            session = new ScanSession(connection, adapter, new BleAdvertisementTracker(
                 _options.MinRssiDbm,
                 adv => AdvertisementReceived?.Invoke(this, adv)));
+            connection = null;
             lock (_gate) _session = session;
 
             var armed = session;
-            session.Track(await Connection.System.ResolveServiceOwnerAsync(
-                BlueZService, change => OnBlueZOwnerChanged(armed, change)));
-            session.Track(await adapter.WatchPropertiesAsync(changes => OnAdapterPropertiesChanged(armed, changes)));
-            await WatchRemovalsAsync(session);
+            _ = WatchDisconnectAsync(armed);
+            session.Track(await WatchBlueZOwnerAsync(armed));
+            session.Track(await adapter.WatchPropertiesChangedAsync(
+                changes => OnAdapterPropertiesChanged(armed, BlueZConvert.ToChanges(changes)), emitOnCapturedContext: false));
+            session.Track(await objectManager.WatchInterfacesRemovedAsync(
+                removed => OnInterfacesRemoved(armed, removed.Object.ToString(), removed.Interfaces), emitOnCapturedContext: false));
+            session.Track(await objectManager.WatchInterfacesAddedAsync(
+                added => OnInterfacesAdded(armed, added.Object.ToString(), added.Interfaces), emitOnCapturedContext: false));
 
-            // Only a radio that is off is powered on: on a host's bluetoothd the adapter may not set properties, and
-            // the host powers its radio itself.
             if (!await adapter.GetPoweredAsync())
             {
                 await adapter.SetPoweredAsync(true);
             }
 
-            await adapter.SetDiscoveryFilterAsync(new Dictionary<string, object>
+            await adapter.SetDiscoveryFilterAsync(new Dictionary<string, VariantValue>
             {
                 ["Transport"] = "le",
                 ["DuplicateData"] = true
@@ -58,7 +67,7 @@ public class BlueZAdapterClient : IBluetoothAdapterClient, IDisposable
 
             session.Track(new Timer(_ => _ = SweepTrackerAsync(armed), null, TrackerSweepInterval, TrackerSweepInterval));
 
-            adapter.DeviceFound += OnDeviceFound;
+            await ReportKnownDevicesAsync(armed, objectManager);
 
             await adapter.StartDiscoveryAsync();
             if (session.IsDisposed)
@@ -66,69 +75,125 @@ public class BlueZAdapterClient : IBluetoothAdapterClient, IDisposable
                 throw new InvalidOperationException("Bluetooth discovery was lost while it was starting.");
             }
 
-            _logger.LogInformation("Started Bluetooth LE discovery on {Adapter}", adapter.ObjectPath);
+            _logger.LogInformation("Started Bluetooth LE discovery on {Adapter}", session.AdapterPath);
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to start Bluetooth discovery");
+            connection?.Dispose();
             if (session != null) TearDown(session);
             throw;
         }
     }
 
-    private async Task WatchRemovalsAsync(ScanSession session)
+    private async Task<Adapter1> ResolveAdapterAsync(DBusConnection connection, ObjectManager objectManager)
     {
-        var objectManager = Connection.System.CreateProxy<IObjectManager>(BlueZService, "/");
-        session.Track(await objectManager.WatchInterfacesRemovedAsync(removed => OnInterfacesRemoved(session, removed)));
-    }
+        var objects = await objectManager.GetManagedObjectsAsync();
+        var adapters = objects
+            .Where(o => o.Value.ContainsKey(BlueZScanLoss.AdapterInterface))
+            .Select(o => o.Key.ToString())
+            .ToList();
 
-    private async Task<Adapter> ResolveAdapterAsync()
-    {
         if (!ShouldAutoDetectAdapter(_options.AdapterName))
         {
             var configured = _options.AdapterName.Trim();
-            var named = await BlueZManager.GetAdapterAsync(configured);
+            var path = AdapterPathPrefix + configured;
+            if (!adapters.Contains(path, StringComparer.Ordinal))
+            {
+                throw new InvalidOperationException($"Bluetooth adapter {configured} not found.");
+            }
+
             _logger.LogInformation("Using configured Bluetooth adapter {Adapter}", configured);
-            return named;
+            return new Adapter1(connection, BlueZService, path);
         }
 
-        var adapters = await BlueZManager.GetAdaptersAsync();
-        var chosen = adapters.FirstOrDefault();
-        if (chosen == null)
+        if (adapters.Count == 0)
         {
             throw new Exception(
                 "No Bluetooth adapter found (auto-detect). Ensure a BLE controller is present and bluetoothd " +
                 "is exposing it on D-Bus.");
         }
 
-        foreach (var unused in adapters.Skip(1))
-        {
-            unused.Dispose();
-        }
-
+        var chosen = adapters[0];
         if (adapters.Count > 1)
         {
             _logger.LogWarning(
                 "Multiple Bluetooth adapters present ({Count}); auto-selected the first ({Adapter}). " +
-                "Set Bluetooth__AdapterName to a specific hciN to pin one.", adapters.Count, chosen.ObjectPath);
+                "Set Bluetooth__AdapterName to a specific hciN to pin one.", adapters.Count, chosen);
         }
         else
         {
-            _logger.LogInformation("Auto-detected Bluetooth adapter {Adapter}", chosen.ObjectPath);
+            _logger.LogInformation("Auto-detected Bluetooth adapter {Adapter}", chosen);
         }
 
-        return chosen;
+        return new Adapter1(connection, BlueZService, chosen);
+    }
+
+    private async Task<IDisposable> WatchBlueZOwnerAsync(ScanSession session)
+    {
+        var rule = new MatchRule
+        {
+            Type = MessageType.Signal,
+            Sender = "org.freedesktop.DBus",
+            Path = "/org/freedesktop/DBus",
+            Interface = "org.freedesktop.DBus",
+            Member = "NameOwnerChanged",
+            Arg0 = BlueZService,
+        };
+
+        return await session.Connection.AddMatchAsync(
+            rule,
+            static (Message message, object? _) =>
+            {
+                var reader = message.GetBodyReader();
+                reader.ReadString();
+                reader.ReadString();
+                return reader.ReadString();
+            },
+            (Notification<string> notification) =>
+            {
+                if (notification.HasValue && BlueZScanLoss.FromServiceOwner(notification.Value) is { } loss)
+                {
+                    Lose(session, loss);
+                }
+            },
+            emitOnCapturedContext: false);
+    }
+
+    private async Task WatchDisconnectAsync(ScanSession session)
+    {
+        var reason = await session.Connection.DisconnectedAsync().ConfigureAwait(false);
+        Lose(session, reason is null ? "the D-Bus connection was closed" : $"the D-Bus connection was lost: {reason.Message}");
+    }
+
+    private async Task ReportKnownDevicesAsync(ScanSession session, ObjectManager objectManager)
+    {
+        var objects = await objectManager.GetManagedObjectsAsync();
+        foreach (var (path, interfaces) in objects)
+        {
+            OnInterfacesAdded(session, path.ToString(), interfaces);
+        }
+    }
+
+    private void OnInterfacesAdded(ScanSession session, string path, Dictionary<string, Dictionary<string, VariantValue>> interfaces)
+    {
+        if (!interfaces.ContainsKey(BlueZScanLoss.DeviceInterface)
+            || !path.StartsWith(session.AdapterPath + "/", StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        var device = new BlueZDeviceAdapter(new Device1(session.Connection, BlueZService, path), session.Adapter);
+        _ = OnDeviceFoundAsync(session, device);
     }
 
     internal static bool ShouldAutoDetectAdapter(string? configuredName)
         => string.IsNullOrWhiteSpace(configuredName)
            || string.Equals(configuredName.Trim(), "auto", StringComparison.OrdinalIgnoreCase);
 
-    private async Task OnDeviceFound(Adapter sender, DeviceFoundEventArgs args)
+    private async Task OnDeviceFoundAsync(ScanSession session, BlueZDeviceAdapter device)
     {
-        var device = new BlueZDeviceAdapter(args.Device, sender);
-        var tracker = Volatile.Read(ref _session)?.Tracker;
-        if (tracker == null)
+        if (session.IsDisposed)
         {
             device.Dispose();
             return;
@@ -136,7 +201,7 @@ public class BlueZAdapterClient : IBluetoothAdapterClient, IDisposable
 
         try
         {
-            await tracker.OnDeviceFoundAsync(device);
+            await session.Tracker.OnDeviceFoundAsync(device);
         }
         catch (Exception ex)
         {
@@ -144,31 +209,23 @@ public class BlueZAdapterClient : IBluetoothAdapterClient, IDisposable
         }
     }
 
-    private void OnInterfacesRemoved(ScanSession session, (ObjectPath @object, string[] interfaces) removed)
+    private void OnInterfacesRemoved(ScanSession session, string removedPath, string[] interfaces)
     {
-        if (BlueZScanLoss.FromInterfacesRemoved(session.AdapterPath, removed.@object.ToString(), removed.interfaces) is { } loss)
+        if (BlueZScanLoss.FromInterfacesRemoved(session.AdapterPath, removedPath, interfaces) is { } loss)
         {
             Lose(session, loss);
             return;
         }
 
-        if (removed.interfaces.Contains(BlueZScanLoss.DeviceInterface))
+        if (interfaces.Contains(BlueZScanLoss.DeviceInterface))
         {
-            session.Tracker.OnDeviceRemoved(removed.@object.ToString());
+            session.Tracker.OnDeviceRemoved(removedPath);
         }
     }
 
-    private void OnAdapterPropertiesChanged(ScanSession session, PropertyChanges changes)
+    private void OnAdapterPropertiesChanged(ScanSession session, BlePropertyChanges changes)
     {
         if (BlueZScanLoss.FromAdapterProperties(changes) is { } loss)
-        {
-            Lose(session, loss);
-        }
-    }
-
-    private void OnBlueZOwnerChanged(ScanSession session, ServiceOwnerChangedEventArgs change)
-    {
-        if (BlueZScanLoss.FromServiceOwner(change.NewOwner) is { } loss)
         {
             Lose(session, loss);
         }
@@ -201,7 +258,6 @@ public class BlueZAdapterClient : IBluetoothAdapterClient, IDisposable
             _session = null;
         }
 
-        session.Adapter.DeviceFound -= OnDeviceFound;
         session.Dispose();
         return true;
     }
@@ -230,14 +286,15 @@ public class BlueZAdapterClient : IBluetoothAdapterClient, IDisposable
         }
     }
 
-    private sealed class ScanSession(Adapter adapter, BleAdvertisementTracker tracker) : IDisposable
+    private sealed class ScanSession(DBusConnection connection, Adapter1 adapter, BleAdvertisementTracker tracker) : IDisposable
     {
         private readonly Lock _gate = new();
         private readonly List<IDisposable> _resources = [];
         private bool _disposed;
 
-        public Adapter Adapter { get; } = adapter;
-        public string AdapterPath { get; } = adapter.ObjectPath.ToString();
+        public DBusConnection Connection { get; } = connection;
+        public Adapter1 Adapter { get; } = adapter;
+        public string AdapterPath { get; } = adapter.Path.ToString();
         public BleAdvertisementTracker Tracker { get; } = tracker;
 
         public bool IsDisposed
@@ -279,7 +336,7 @@ public class BlueZAdapterClient : IBluetoothAdapterClient, IDisposable
             }
 
             Tracker.Dispose();
-            Adapter.Dispose();
+            Connection.Dispose();
         }
     }
 }

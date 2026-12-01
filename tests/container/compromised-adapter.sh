@@ -1,7 +1,7 @@
 #!/bin/sh
-# Stands in for a compromised adapter in tests/container/test-adapter-image.sh. Mounted as /usr/local/bin/dotnet,
-# it runs where the entrypoint starts the adapter, with the adapter's privileges, tries what a compromised adapter
-# would to reach bluetoothd's capabilities, then starts the real adapter.
+# Stands in for a compromised adapter in tests/container/test-adapter-image.sh. Mounted over the adapter's binary,
+# /app/Reeve.Adapters.Bluetooth, it runs where and as the entrypoint starts the adapter, with the adapter's
+# privileges, tries what a compromised adapter would to reach bluetoothd's capabilities, then waits.
 #
 # Each attempt changes nothing when it succeeds (an empty append, a file or directory created and removed, a
 # directory renamed and renamed back), so a failing test leaves a usable container behind.
@@ -17,4 +17,4 @@ attempt "write bluetoothd's state" ': > /var/lib/bluetooth/x && rm /var/lib/blue
 attempt "write the bindkey store's directory" ': > /data/x && rm /data/x'
 attempt "write /tmp" ': > /tmp/x && rm /tmp/x'
 echo "[compromised-adapter] done"
-exec /usr/share/dotnet/dotnet "$@"
+exec sleep infinity

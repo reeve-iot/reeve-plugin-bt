@@ -16,7 +16,7 @@ are not listed. The build fails when a shipped package carries no licence text a
 generator has a text for, or states a licence that requires a copyright notice (MIT, BSD-2-Clause, BSD-3-Clause,
 ISC) and gives no copyright. Such a package gets its licence or copyright declared by hand as a
 `ReeveThirdPartyPackageLicence` item in the targets file, with the licence text of its upstream release in
-[tools/third-party-notices/licenses](tools/third-party-notices/licenses). `Tmds.DBus` is declared there, because
+[tools/third-party-notices/licenses](tools/third-party-notices/licenses). `Tmds.DBus.Protocol` is declared there, because
 its package names its authors but not the copyright notice of its licence.
 
 The operating system notices are written by

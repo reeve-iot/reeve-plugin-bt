@@ -16,6 +16,9 @@ HERE="$ROOT/tests/container"
 LABEL="reeve-bt-image-test=$$"
 TMP=$(mktemp -d)
 failures=0
+# The adapter is a Native AOT binary, /app/Reeve.Adapters.Bluetooth; the kernel keeps the first 15 characters of a
+# process name.
+ADAPTER_PROC=Reeve.Adapters.
 
 ok() { echo "ok   - $*"; }
 not_ok() {
@@ -63,6 +66,8 @@ ENV=(-e REEVE_GATEWAY_URL=ws://127.0.0.1:9/workloads/gw/ws/workloads/test -e REE
 
 check "reeve-plugin.json declares the bundled stack's capabilities and no others" \
   test "$BUNDLED_MASK" = "$BLUEZ_MASK"
+check "a runtime that sets no user starts the image as uid 65532, as runAsNonRoot needs" \
+  test "$(docker run --rm --label "$LABEL" --entrypoint id "$IMAGE" -u)" = 65532
 
 # --- Helpers ---
 wait_for_log() { # container, pattern, seconds
@@ -204,8 +209,8 @@ check "Landlock confines the adapter and dbus-daemon" landlock_on "$bundled"
 check "bluetoothd runs without --experimental" bash -c "! docker exec '$bundled' sh -c 'cat /proc/[0-9]*/cmdline 2>/dev/null | tr \"\\0\" \" \"' | grep -q -- --experimental"
 table=$(procs "$bundled")
 echo "$table" | sed 's/^/     /'
-check "PID 1 is the adapter" test "$(awk '$1 == 1 { print $3 }' <<<"$table")" = dotnet
-expect_procs "$table" dotnet 1 uid=0,0,0,0 inh=$NONE prm=$NONE eff=$NONE amb=$NONE nnp=1
+check "PID 1 is the adapter" test "$(awk '$1 == 1 { print $3 }' <<<"$table")" = "$ADAPTER_PROC"
+expect_procs "$table" "$ADAPTER_PROC" 1 uid=0,0,0,0 inh=$NONE prm=$NONE eff=$NONE amb=$NONE nnp=1
 expect_procs "$table" dbus-daemon 1 uid=0,0,0,0 inh=$NONE prm=$NONE eff=$NONE amb=$NONE nnp=1
 expect_procs "$table" bluetoothd 1 uid=0,0,0,0 inh=$NONE prm=$BLUEZ_MASK eff=$BLUEZ_MASK amb=$NONE nnp=1
 expect_procs "$table" reeve-bt-entryp 1 prm=$BLUEZ_MASK eff=$BLUEZ_MASK nnp=1
@@ -229,13 +234,13 @@ done
 check "the restart loop starts bluetoothd again when it exits" test -n "$restarted"
 table=$(procs "$bundled")
 expect_procs "$table" bluetoothd 1 uid=0,0,0,0 inh=$NONE prm=$BLUEZ_MASK eff=$BLUEZ_MASK amb=$NONE nnp=1
-check "the adapter keeps running across a bluetoothd restart" test "$(awk '$1 == 1 { print $3 }' <<<"$table")" = dotnet
+check "the adapter keeps running across a bluetoothd restart" test "$(awk '$1 == 1 { print $3 }' <<<"$table")" = "$ADAPTER_PROC"
 check "bluetoothd takes org.bluez again after a restart" \
   test "$(docker logs "$bundled" 2>&1 | grep -c 'owns org.bluez')" -ge 2
 
 echo "# A compromised adapter under the privileges of reeve-plugin.json"
 compromised=$(docker run -d --label "$LABEL" "${BUNDLED_RUN[@]}" "${ENV[@]}" -e REEVE_BT_BLUEZ_SOURCE=bundled \
-  "${FAKE_BLUETOOTHD[@]}" -v "$HERE/compromised-adapter.sh:/usr/local/bin/dotnet:ro" \
+  "${FAKE_BLUETOOTHD[@]}" -v "$HERE/compromised-adapter.sh:/app/Reeve.Adapters.Bluetooth:ro" \
   -v "reeve-bt-test-bundled-$$:/data" "$PROBE")
 check "the compromised adapter ran its attempts" wait_for_log "$compromised" "compromised-adapter] done" 30
 if landlock_on "$compromised" && ! docker logs "$compromised" 2>&1 | grep -- "Landlock on" >/dev/null; then
@@ -249,8 +254,9 @@ fi
 for attempt in "write the bindkey store's directory" "write /tmp"; do
   check "the adapter may still $attempt" logged "$compromised" "] ALLOWED: $attempt"
 done
-check "after its attempts the adapter still starts discovery" \
-  wait_for_log "$compromised" "Started Bluetooth LE discovery on /org/bluez/hci0" 60
+table=$(procs "$compromised")
+check "the stand-in ran as PID 1 with the adapter's privileges" \
+  test "$(awk '$1 == 1 { print $4, $8, $9, $12 }' <<<"$table")" = "0,0,0,0 $NONE $NONE 1"
 
 echo "# bluezSource=host under the privileges of reeve-plugin.host.json"
 mkdir -p "$TMP/hostbus"
@@ -297,7 +303,7 @@ table=$(procs "$host")
 echo "$table" | sed 's/^/     /'
 check "the adapter is the only process in the container" test "$(grep -c . <<<"$table")" = 1
 check "Landlock confines the adapter" landlock_on "$host"
-expect_procs "$table" dotnet 1 uid=65532,65532,65532,65532 gid=65532,65532,65532,65532 \
+expect_procs "$table" "$ADAPTER_PROC" 1 uid=65532,65532,65532,65532 gid=65532,65532,65532,65532 \
   inh=$NONE prm=$NONE eff=$NONE bnd=$NONE amb=$NONE nnp=1
 check "the bindkey master key belongs to uid 65532, readable by it only" \
   test "$(docker exec "$host" stat -c '%u %a' /data/bindkeys.dat.key)" = "65532 600"

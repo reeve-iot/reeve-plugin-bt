@@ -53,14 +53,30 @@ Not to be released before the hardware test below has passed.
   bundled variant needs a `chown 0:0` of both files, done outside the container (see the FAQ).
 - The adapter powers the radio only when it is off.
 - The private bus's machine id is fixed when the image is built, so the entrypoint no longer writes under `/etc`.
+- The adapter is a Native AOT binary, `/app/Reeve.Adapters.Bluetooth`, on `runtime-deps` instead of the .NET
+  runtime image: the image is 81 MB to pull instead of 122 MB, and carries no .NET runtime and no JIT. The adapter
+  starts scanning in about 30 ms instead of 380 ms, and uses about 30 MB of memory instead of 76 MB (amd64). The
+  .NET diagnostic tools (`dotnet-counters`, `dotnet-trace`, `dotnet-dump`) do not attach to it.
+- The adapter talks to BlueZ through `Tmds.DBus.Protocol`, with proxies generated at build time from
+  `src/Reeve.Adapters.Bluetooth/BlueZ/bluez.xml`, instead of `Linux.Bluetooth` (a preview built on Tmds.DBus 0.92,
+  which generates its proxies at run time). A dropped D-Bus connection now counts as a lost scan and is re-armed.
+- Telemetry values are widened to `int`, `long` or `double` before they are published. Without the reflection
+  fallback a Native AOT binary lacks, a `short`, `ushort` or `uint` (the RSSI in discovery metadata, MiBeacon
+  illuminance and conductivity) failed to serialise.
+
+### Fixed
+
+- Stopping the adapter no longer ends in an unhandled exception (exit 134, 139 in a container): the discovery hook
+  was disposed twice.
 
 ### Hardware test (4 December)
 
 Not checked without a radio. Run each with a real dongle before tagging a release:
 
 - [ ] Bundled, Docker: the adapter reports `Online`; BLE scan finds a Xiaomi and a BTHome sensor and their readings
-      arrive. `/proc/<pid>/status` shows `CapEff` 0x3400 for `bluetoothd` only, 0 for `dbus-daemon` and `dotnet`.
-      The adapter's log says `Landlock on` on the test host's kernel.
+      arrive. `/proc/<pid>/status` shows `CapEff` 0x3400 for `bluetoothd` only, 0 for `dbus-daemon` and the
+      adapter (`Reeve.Adapters.`). The adapter's log says `Landlock on` on the test host's kernel.
+- [ ] Bundled, arm64 (e.g. a Raspberry Pi): the Native AOT adapter starts, scans and decodes as on amd64.
 - [ ] Bundled: `bluetoothd` registers the controller of a dual-mode dongle (no "Failed to create GATT database"),
       without `--experimental`.
 - [ ] Bundled: connecting to a device through the bundled BlueZ (e.g. `bluetoothctl connect` in the container)

@@ -2,6 +2,12 @@
 
 FROM mcr.microsoft.com/dotnet/sdk:11.0@sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599 AS dotnet-build
 
+# Native AOT links the adapter with clang (the AOT runtime pack brings its own static zlib). The build runs on a
+# runner of the target architecture (see the release workflow), so no cross toolchain is needed.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends clang \
+    && rm -rf /var/lib/apt/lists/*
+
 WORKDIR /src
 
 COPY nuget.config Directory.Build.props Directory.Build.targets ./
@@ -9,12 +15,19 @@ COPY tools/third-party-notices/ThirdPartyNotices.targets tools/third-party-notic
 COPY tools/third-party-notices/licenses/ tools/third-party-notices/licenses/
 COPY src/Reeve.Adapters.Bluetooth/ src/Reeve.Adapters.Bluetooth/
 
-RUN dotnet publish src/Reeve.Adapters.Bluetooth/Reeve.Adapters.Bluetooth.csproj \
-    -c Release \
-    -o /app/publish \
-    /p:UseAppHost=false
+ARG TARGETARCH
+RUN case "$TARGETARCH" in \
+      amd64) rid=linux-x64 ;; \
+      arm64) rid=linux-arm64 ;; \
+      *) echo "unsupported TARGETARCH '$TARGETARCH'" >&2; exit 1 ;; \
+    esac \
+    && dotnet publish src/Reeve.Adapters.Bluetooth/Reeve.Adapters.Bluetooth.csproj \
+      -c Release \
+      -r "$rid" \
+      -o /app/publish \
+    && rm -f /app/publish/*.dbg
 
-FROM mcr.microsoft.com/dotnet/runtime:11.0@sha256:43a34aaf5edd4ae1a36dd82fe857602e4b5449bfcf1a9bed753eeb0727dc0c70 AS final
+FROM mcr.microsoft.com/dotnet/runtime-deps:11.0@sha256:b392cb6e185b0c02cd8066b8b3b2e78d58f7cc15ba5d52ea3e2bfe8f3c0060f9 AS final
 
 LABEL org.opencontainers.image.licenses="MIT"
 

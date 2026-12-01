@@ -1,6 +1,4 @@
 using AwesomeAssertions;
-using Linux.Bluetooth;
-using Tmds.DBus;
 using Xunit;
 using Reeve.Ble.Decoding;
 
@@ -10,23 +8,23 @@ public class BleAdvertisementTrackerTests
 {
     private static readonly DateTimeOffset FixedNow = new(2026, 7, 4, 12, 0, 0, TimeSpan.Zero);
 
-    private static Device1Properties MakeProps(
+    private static BleDeviceProperties MakeProps(
         short rssi,
         string address = "AA:BB:CC:DD:EE:FF",
         string? name = "sensor",
-        IDictionary<string, object>? serviceData = null,
-        IDictionary<ushort, object>? manufacturerData = null)
+        IReadOnlyDictionary<string, byte[]>? serviceData = null,
+        IReadOnlyDictionary<ushort, byte[]>? manufacturerData = null)
         => new()
         {
             Address = address,
-            Name = name!,
-            RSSI = rssi,
-            ServiceData = serviceData!,
-            ManufacturerData = manufacturerData!,
+            Name = name,
+            Rssi = rssi,
+            ServiceData = serviceData,
+            ManufacturerData = manufacturerData,
         };
 
-    private static PropertyChanges Changes(params string[] changedKeys)
-        => new(changedKeys.Select(k => new KeyValuePair<string, object>(k, new object())).ToArray(), Array.Empty<string>());
+    private static BlePropertyChanges Changes(params string[] changedKeys)
+        => new(changedKeys.Select(k => new KeyValuePair<string, object?>(k, new object())).ToArray());
 
     private static BleAdvertisementTracker NewTracker(List<BluetoothAdvertisement> sink, int minRssiDbm = -100)
         => new(minRssiDbm, sighting => sink.Add(sighting.Advertisement), () => FixedNow);
@@ -80,11 +78,11 @@ public class BleAdvertisementTrackerTests
     {
         var emitted = new List<BluetoothAdvertisement>();
         var tracker = NewTracker(emitted);
-        var svc0 = new Dictionary<string, object> { ["0000181a-0000-1000-8000-00805f9b34fb"] = new byte[] { 0x01 } };
+        var svc0 = new Dictionary<string, byte[]> { ["0000181a-0000-1000-8000-00805f9b34fb"] = new byte[] { 0x01 } };
         var device = new FakeBleDevice("dev0", MakeProps(rssi: -55, serviceData: svc0));
         await tracker.OnDeviceFoundAsync(device);
 
-        var svc1 = new Dictionary<string, object> { ["0000181a-0000-1000-8000-00805f9b34fb"] = new byte[] { 0x02, 0x03 } };
+        var svc1 = new Dictionary<string, byte[]> { ["0000181a-0000-1000-8000-00805f9b34fb"] = new byte[] { 0x02, 0x03 } };
         device.Current = MakeProps(rssi: -61, serviceData: svc1);
 
         await tracker.OnPropertyChangeAsync(device, Changes("ServiceData", "RSSI"));
@@ -104,7 +102,7 @@ public class BleAdvertisementTrackerTests
         await tracker.OnDeviceFoundAsync(device);
 
         device.Current = MakeProps(rssi: -55,
-            manufacturerData: new Dictionary<ushort, object> { [0x0499] = new byte[] { 0x10, 0x20 } });
+            manufacturerData: new Dictionary<ushort, byte[]> { [0x0499] = new byte[] { 0x10, 0x20 } });
         await tracker.OnPropertyChangeAsync(device, Changes("ManufacturerData"));
 
         emitted.Should().HaveCount(2);
@@ -163,7 +161,7 @@ public class BleAdvertisementTrackerTests
         await tracker.OnDeviceFoundAsync(device);
 
         device.Current = MakeProps(rssi: -60,
-            serviceData: new Dictionary<string, object> { ["svc"] = new byte[] { 0x09 } });
+            serviceData: new Dictionary<string, byte[]> { ["svc"] = new byte[] { 0x09 } });
         device.RaiseChange(Changes("ServiceData"));
 
         emitted.Should().HaveCount(2, because: "OnDeviceFound must wire the PropertiesChanged handler to the re-emit path");
@@ -347,10 +345,8 @@ public class BleAdvertisementTrackerTests
     {
         var sightings = new List<BleSighting>();
         var tracker = new BleAdvertisementTracker(-100, sightings.Add, () => FixedNow);
-        var publicDevice = new FakeBleDevice("pub", MakeProps(rssi: -50, address: "A4:C1:38:00:00:01"));
-        publicDevice.Current.AddressType = "public";
-        var privateDevice = new FakeBleDevice("rpa", MakeProps(rssi: -50, address: "5A:11:22:33:44:55"));
-        privateDevice.Current.AddressType = "random";
+        var publicDevice = new FakeBleDevice("pub", MakeProps(rssi: -50, address: "A4:C1:38:00:00:01") with { AddressType = "public" });
+        var privateDevice = new FakeBleDevice("rpa", MakeProps(rssi: -50, address: "5A:11:22:33:44:55") with { AddressType = "random" });
 
         await tracker.OnDeviceFoundAsync(publicDevice);
         await tracker.OnDeviceFoundAsync(privateDevice);
@@ -400,8 +396,8 @@ public class BleAdvertisementTrackerTests
             rssi: -42,
             address: "AB:CD:EF:00:11:22",
             name: "thermo",
-            serviceData: new Dictionary<string, object> { ["svc"] = new byte[] { 1, 2 } },
-            manufacturerData: new Dictionary<ushort, object> { [0x0499] = new byte[] { 3, 4 } });
+            serviceData: new Dictionary<string, byte[]> { ["svc"] = new byte[] { 1, 2 } },
+            manufacturerData: new Dictionary<ushort, byte[]> { [0x0499] = new byte[] { 3, 4 } });
 
         var adv = BleAdvertisementTracker.BuildAdvertisement(props, minRssiDbm: -100, FixedNow);
 
@@ -433,20 +429,20 @@ public class BleAdvertisementTrackerTests
     private sealed class FakeBleDevice : IBleDevice
     {
         public string Key { get; }
-        public Device1Properties Current { get; set; }
+        public BleDeviceProperties Current { get; set; }
         public int WatchCallCount { get; private set; }
         public FakeWatcher? LastWatcher { get; private set; }
-        private Action<PropertyChanges>? _handler;
+        private Action<BlePropertyChanges>? _handler;
 
-        public FakeBleDevice(string key, Device1Properties initial)
+        public FakeBleDevice(string key, BleDeviceProperties initial)
         {
             Key = key;
             Current = initial;
         }
 
-        public Task<Device1Properties> GetPropertiesAsync() => Task.FromResult(Current);
+        public Task<BleDeviceProperties> GetPropertiesAsync() => Task.FromResult(Current);
 
-        public Task<IDisposable> WatchPropertiesAsync(Action<PropertyChanges> handler)
+        public Task<IDisposable> WatchPropertiesAsync(Action<BlePropertyChanges> handler)
         {
             WatchCallCount++;
             _handler = handler;
@@ -467,7 +463,7 @@ public class BleAdvertisementTrackerTests
 
         public void Dispose() => Disposed = true;
 
-        public void RaiseChange(PropertyChanges changes)
+        public void RaiseChange(BlePropertyChanges changes)
         {
             if (LastWatcher is { Disposed: false })
                 _handler?.Invoke(changes);

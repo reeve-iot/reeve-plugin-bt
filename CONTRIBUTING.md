@@ -66,7 +66,7 @@ python3 -m venv .venv && .venv/bin/pip install --require-hashes -r tests/manifes
 
 `tests/container/test-adapter-image.sh` runs the image under the privileges Reeve gives each variant and checks
 every process's user, capabilities and `no_new_privs` in `/proc/<pid>/status`, what a compromised adapter may
-write (`tests/container/compromised-adapter.sh`, mounted in place of `dotnet`), the private and host D-Bus
+write (`tests/container/compromised-adapter.sh`, mounted over the adapter's binary), the private and host D-Bus
 policies, the restart of `bluetoothd`, the migration of a bindkey store root wrote, and the entrypoint's
 refusals. A fake `bluetoothd` (`tests/container/dbus_probe.py`) stands in for BlueZ, so it needs Docker but no
 radio. It expects a kernel with Landlock; set `REEVE_BT_TEST_ALLOW_NO_LANDLOCK=1` to run it on one without. It builds a probe image (the image plus Python) from `tests/container/Dockerfile.probe`.

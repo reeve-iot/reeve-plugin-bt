@@ -162,7 +162,7 @@ case "$SOURCE" in
     probe_landlock
     log "launching adapter as uid ${START_UID} (adapter=${ADAPTER}, writes only below: ${ADAPTER_WRITES}, Landlock ${LANDLOCK})"
     # shellcheck disable=SC2046,SC2086 # as in with_caps
-    exec setpriv --no-new-privs $(landlock_opts $ADAPTER_WRITES) -- dotnet Reeve.Adapters.Bluetooth.dll
+    exec setpriv --no-new-privs $(landlock_opts $ADAPTER_WRITES) -- /app/Reeve.Adapters.Bluetooth
     ;;
   bundled) ;;
   *) fail "unknown REEVE_BT_BLUEZ_SOURCE '${REEVE_BT_BLUEZ_SOURCE}'; expected 'bundled' or 'host'" ;;
@@ -233,5 +233,5 @@ if command -v hciconfig >/dev/null 2>&1; then
 fi
 
 log "launching adapter without capabilities (DBUS_SYSTEM_BUS_ADDRESS=${DBUS_SYSTEM_BUS_ADDRESS}, adapter=${ADAPTER}, writes only below: ${ADAPTER_WRITES}, Landlock ${LANDLOCK})"
-# with_caps only execs (setpriv, capsh, sh, dotnet), so the adapter becomes PID 1.
-exec_with_caps "$ADAPTER_CAPS" "$ADAPTER_WRITES" dotnet Reeve.Adapters.Bluetooth.dll
+# with_caps only execs (setpriv, capsh, sh, the adapter), so the adapter becomes PID 1.
+exec_with_caps "$ADAPTER_CAPS" "$ADAPTER_WRITES" /app/Reeve.Adapters.Bluetooth

@@ -1,5 +1,3 @@
-using Tmds.DBus;
-
 namespace Reeve.Adapters.Bluetooth;
 
 internal static class BlueZScanLoss
@@ -7,7 +5,7 @@ internal static class BlueZScanLoss
     internal const string AdapterInterface = "org.bluez.Adapter1";
     internal const string DeviceInterface = "org.bluez.Device1";
 
-    public static string? FromAdapterProperties(PropertyChanges changes)
+    public static string? FromAdapterProperties(BlePropertyChanges changes)
     {
         foreach (var (name, value) in changes.Changed)
         {

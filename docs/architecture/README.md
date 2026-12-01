@@ -53,6 +53,16 @@ bundled `bluetoothd`, unblocks rfkill and raises the HCI link, then becomes the 
 exists only inside the container. In the host variant the entrypoint starts neither and becomes the adapter at
 once.
 
+The adapter is a Native AOT binary, `/app/Reeve.Adapters.Bluetooth`, built for the image's architecture. The image
+is based on `runtime-deps` and carries no .NET runtime; `libsodium.so` sits next to the binary. The .NET diagnostic
+tools (`dotnet-counters`, `dotnet-trace`, `dotnet-dump`) do not attach to it.
+
+The adapter talks to BlueZ through `Tmds.DBus.Protocol`. The proxies for `org.freedesktop.DBus.ObjectManager`,
+`org.bluez.Adapter1` and `org.bluez.Device1` are generated at build time by `Tmds.DBus.Generator` from
+`src/Reeve.Adapters.Bluetooth/BlueZ/bluez.xml`, which lists only the members the adapter uses. Each discovery
+session opens its own D-Bus connection and closes it when the session ends, which also releases its discovery
+client in BlueZ.
+
 ### Privileges
 
 Reeve starts a workload with every capability dropped except those its manifest declares, with `no_new_privs`
@@ -149,9 +159,10 @@ URL that parses but does not answer is retried with backoff and logged as a fail
 The adapter keeps BLE discovery running for as long as it runs. A failed start (no adapter yet, `bluetoothd` not
 on the bus, the radio blocked) is retried after one second, doubling up to thirty seconds.
 
-While discovery runs, three BlueZ signals mean the scan was lost: the adapter's `Powered` property turns false,
-the `org.bluez.Adapter1` interface of the scanning adapter is removed (a USB reset or a detached USB/IP dongle),
-or `org.bluez` loses its owner on the bus (`bluetoothd` exited). The adapter then drops its watches on that radio
+While discovery runs, four events mean the scan was lost: the adapter's `Powered` property turns false, the
+`org.bluez.Adapter1` interface of the scanning adapter is removed (a USB reset or a detached USB/IP dongle),
+`org.bluez` loses its owner on the bus (`bluetoothd` exited), or the D-Bus connection drops. The adapter then drops
+its watches on that radio
 and starts discovery again, looking the radio up afresh, so a dongle that comes back under another `hciN` is
 found when `AdapterName` is `auto`. `Discovering` turning false is not a loss: BlueZ restarts discovery itself
 while the discovery client stays registered on a powered radio.
@@ -178,7 +189,9 @@ instead of an exception, so the caller's wait ends.
 
 - BlueZ reports only the first advertisement of a device as `DeviceFound`. Later ones arrive as `Device1`
   `PropertiesChanged` signals, and only with `DuplicateData=true` on the discovery filter. The tracker therefore
-  watches every tracked device for property changes.
+  watches every tracked device for property changes. Only a property that carries a new value counts as a change:
+  BlueZ invalidates `RSSI` on every device when discovery stops or the radio powers off, and an invalidation never
+  re-emits an advertisement.
 - Each watch is one D-Bus match rule, and `dbus-daemon` refuses a connection's 513th. The tracker keeps at most
   400 watches and evicts the least recently heard device to make room. A paired, trusted or connected device is
   never evicted, because BlueZ keeps those objects and the device would never be found again.
@@ -315,8 +328,13 @@ learned from the other.
   adapter itself holds none, and where the kernel offers Landlock it writes only below its bindkey store and
   `/tmp`. The host variant never runs as root. `tests/container/test-adapter-image.sh` checks every process of
   both variants, and what a compromised adapter can write.
-- The adapter runs JIT-compiled and untrimmed. Its D-Bus library builds proxies with `Reflection.Emit`, which
-  the trim and AOT analyzers cannot see.
+- The adapter is published as Native AOT, so nothing in it builds code or reflects over types at run time. Its
+  D-Bus proxies are generated at build time. A publish fails on any trim or AOT warning, including IL2104 and
+  IL3053, the summaries the AOT compiler prints for a dependency with such warnings.
+- Every value in a frame's telemetry or metadata is a `bool`, `int`, `long`, `double`, `string` or one of the
+  protocol's other registered types before it leaves the adapter (`ProtocolValues` widens the rest). The protocol
+  serialises them through its source-generated JSON context, which has no reflection fallback in a Native AOT
+  binary. The adapter tests run with that fallback off, so a value of another type fails them.
 - A bindkey is never sent unencrypted, never logged and never stored in a checkpoint.
 - The bindkey actions are plugin instance actions, so Reeve checks `integrations.manage` before running them. The
   plugin maps no HTTP routes.

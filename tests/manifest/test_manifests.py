@@ -162,10 +162,6 @@ def main():
           "/run/dbus:/run/dbus:ro" in compose.get("volumes", [])
           and compose["environment"].get("REEVE_BT_HOST_DBUS_DIR") == "/run/dbus")
 
-    # --- The image runs the host variant as its own user: Kubernetes needs a numeric USER for runAsNonRoot. ---
-    dockerfile = (ROOT / "src/Reeve.Adapters.Bluetooth/Dockerfile").read_text()
-    check(f"the image's USER is {ADAPTER_UID}:{ADAPTER_UID}", f"\nUSER {ADAPTER_UID}:{ADAPTER_UID}\n" in dockerfile)
-
     if failures:
         print(f"{len(failures)} check(s) failed")
         sys.exit(1)
