@@ -1,4 +1,5 @@
 using AwesomeAssertions;
+using Reeve.Adapters.Protocol.Session;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
 using Reeve.Adapters.Bluetooth.Discovery;
@@ -152,6 +153,8 @@ public class BleDiscoveryHookTests : IDisposable
         captured.Metadata!.Should().ContainKey(EnvelopeMetadataKeys.BleRssi);
         captured.Metadata.Should().ContainKey(EnvelopeMetadataKeys.BleName);
         captured.Metadata[EnvelopeMetadataKeys.BleAddress].Should().Be("redacted-see-debug-log");
+        FluentActions.Invoking(() => SessionProtocol.CreateData(captured)).Should().NotThrow(
+            "the discovery frame must serialise without the reflection fallback Native AOT lacks");
     }
 
     [Fact]

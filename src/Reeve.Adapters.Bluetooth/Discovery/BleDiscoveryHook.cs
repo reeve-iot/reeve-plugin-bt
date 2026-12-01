@@ -125,7 +125,7 @@ public sealed class BleDiscoveryHook : IAsyncDisposable, IDisposable
         var metadata = new Dictionary<string, object>
         {
             [EnvelopeMetadataKeys.BleAddress] = "redacted-see-debug-log",
-            [EnvelopeMetadataKeys.BleRssi] = adv.Rssi,
+            [EnvelopeMetadataKeys.BleRssi] = (int)adv.Rssi,
             [EnvelopeMetadataKeys.BleManufacturerData] = manufacturerDataHex,
             [EnvelopeMetadataKeys.BleServiceUuids] = serviceUuids
         };

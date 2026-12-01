@@ -4,6 +4,9 @@
     <IsPackable>false</IsPackable>
     <OutputType>Exe</OutputType>
     <NoWarn>$(NoWarn);xUnit1051</NoWarn>
+    <!-- The adapter ships as Native AOT, where System.Text.Json has no reflection fallback. Turning it off here makes
+         every frame these tests serialise fail the way it would in the shipped binary. -->
+    <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
   </PropertyGroup>
 
   <ItemGroup>
