@@ -33,7 +33,7 @@ package's licence cannot be reproduced. See [THIRD-PARTY-NOTICES.md](THIRD-PARTY
 host provides and writes the release manifest and layer:
 
 ```bash
-dotnet tool install Reeve.PluginDev --version 1.0.0 --tool-path .reeve-tools
+dotnet tool install Reeve.PluginDev --version 1.1.0 --tool-path .reeve-tools
 .reeve-tools/reeve-plugindev pack --project src/Reeve.Plugins.Bluetooth/Reeve.Plugins.Bluetooth.csproj \
   --manifest reeve-plugin.json --out pack-out --version 0.0.0-dev --unsigned
 ```

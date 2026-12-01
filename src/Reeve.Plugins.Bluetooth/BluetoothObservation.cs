@@ -85,8 +85,22 @@ public sealed partial class BluetoothPlugin : IAdapterObservationConsumer, IAdap
             epoch = _observationIncompleteEpoch;
         }
 
-        Replace(_adapterKeyBySource, state.Adapters);
-        Replace(_deviceRegistry, state.Devices);
+        // A checkpoint written before the maps were bounded can hold any number of entries, including the adapter's
+        // hashed discovery candidates: restore within the bounds the live maps keep.
+        Replace(_adapterKeyBySource, state.Adapters
+            .OrderByDescending(e => e.Value.LastSeenUtc)
+            .Take(MaxTrackedDevices)
+            .ToDictionary(e => e.Key, e => e.Value, StringComparer.OrdinalIgnoreCase));
+        Replace(_deviceRegistry, state.Devices
+            .Where(e => e.Value is not DiscoveredUnknownDevice || IsBleAddress(e.Key))
+            .Take(MaxTrackedDevices)
+            .ToDictionary(e => e.Key, e => e.Value, StringComparer.OrdinalIgnoreCase));
+        _registryHeard.Clear();
+        _evictedNames.Clear();
+        foreach (var key in _bindkeySynced.Keys)
+        {
+            if (!_adapterKeyBySource.ContainsKey(key)) _bindkeySynced.TryRemove(key, out _);
+        }
 
         lock (_observationGate)
             if (_observationIncompleteEpoch == epoch) _observationIncomplete = false;

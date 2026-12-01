@@ -14,7 +14,7 @@ The integration only reads sensors. No Bluetooth device can be controlled throug
 
 ## Requirements
 
-- Reeve 1.0.0 or later, with a workload provider (Kubernetes, Docker or Manual) for the adapter.
+- Reeve 1.1.0 or later, with a workload provider (Kubernetes, Docker or Manual) for the adapter.
 - A 64-bit Linux node (`linux/amd64` or `linux/arm64`) with a Bluetooth LE radio, built in or a USB dongle. The host needs no
   `bluetoothd` and no D-Bus mount, and no other `bluetoothd` may use the same radio.
 - The adapter runs as root with host networking and the capabilities `NET_ADMIN`, `NET_RAW` and

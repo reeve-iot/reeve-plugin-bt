@@ -31,16 +31,54 @@ public class FileBindkeyStore : IBindkeyStore
 
         if (File.Exists(keyPath))
         {
+            RestrictToOwner(keyPath);
             var raw = File.ReadAllBytes(keyPath);
             if (raw.Length == KeySize) return raw;
         }
 
         var key = new byte[KeySize];
         RandomNumberGenerator.Fill(key);
-        File.WriteAllBytes(keyPath, key);
-        if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
-            File.SetUnixFileMode(keyPath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        WriteOwnerOnly(keyPath, key);
         return key;
+    }
+
+    private const UnixFileMode OwnerOnly = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+
+    // A store written by an earlier version may have been created with the process umask.
+    // It is best effort: on a read-only or root-squashed volume the store still loads.
+    private static void RestrictToOwner(string path)
+    {
+        if (OperatingSystem.IsWindows())
+            return;
+
+        try
+        {
+            if ((File.GetUnixFileMode(path) & ~OwnerOnly) != 0)
+                File.SetUnixFileMode(path, OwnerOnly);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+        }
+    }
+
+    // The master key and the store are created readable by their owner alone from the first byte, rather than
+    // created with the process umask and narrowed afterwards. The data is staged in a fresh file and moved into
+    // place, so a partial write never replaces a good file.
+    internal static void WriteOwnerOnly(string path, ReadOnlySpan<byte> contents)
+    {
+        var staged = path + ".tmp";
+        File.Delete(staged);
+        var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, Share = FileShare.None };
+        if (!OperatingSystem.IsWindows())
+            options.UnixCreateMode = OwnerOnly;
+
+        using (var stream = new FileStream(staged, options))
+        {
+            stream.Write(contents);
+            stream.Flush(flushToDisk: true);
+        }
+
+        File.Move(staged, path, overwrite: true);
     }
 
     private void Load()
@@ -49,6 +87,7 @@ public class FileBindkeyStore : IBindkeyStore
         {
             if (File.Exists(_filePath))
             {
+                RestrictToOwner(_filePath);
                 try
                 {
                     var json = File.ReadAllText(_filePath);
@@ -69,10 +108,8 @@ public class FileBindkeyStore : IBindkeyStore
             var dir = Path.GetDirectoryName(_filePath);
             if (dir != null && !Directory.Exists(dir))
                 Directory.CreateDirectory(dir);
-            var json = JsonSerializer.Serialize(_encryptedKeys, AdapterJsonContext.Default.DictionaryStringString);
-            var staged = _filePath + ".tmp";
-            File.WriteAllText(staged, json);
-            File.Move(staged, _filePath, overwrite: true);
+            var json = JsonSerializer.SerializeToUtf8Bytes(_encryptedKeys, AdapterJsonContext.Default.DictionaryStringString);
+            WriteOwnerOnly(_filePath, json);
         }
     }
 
