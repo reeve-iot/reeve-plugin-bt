@@ -21,11 +21,14 @@ Security fixes go into the newest release. Upgrade to it before reporting a prob
 - With the bundled BlueZ (`reeve-plugin.json`), the adapter's container starts as root with host networking and
   `NET_ADMIN`, `NET_RAW` and `NET_BIND_SERVICE`, because its `bluetoothd` drives the radio directly. Only
   `bluetoothd` keeps those capabilities; `dbus-daemon` and the adapter run with none, under `no_new_privs`, but
-  all three keep uid 0, because a Reeve workload cannot change user. Run it only on nodes where that is
-  acceptable.
+  all three keep uid 0, because a Reeve workload cannot change user. Where the kernel offers Landlock, the adapter
+  and `dbus-daemon` may write only below their own directories, so a compromised adapter cannot replace what
+  `bluetoothd` runs; without Landlock it could, and so reach `bluetoothd`'s capabilities. Run it only on nodes
+  where that is acceptable.
 - With the host's BlueZ (`reeve-plugin.host.json`), the adapter runs as uid 65532 with no capabilities and no host
-  networking, and reaches the host's `bluetoothd` over the host's system bus. The host's D-Bus policy
-  (`deploy/host-bluez/reeve-bluetooth.conf`) lets it scan and nothing else. It refuses to run as root, because
+  networking, and reaches the host's `bluetoothd` over the host's system bus. The host D-Bus policy file
+  (`deploy/host-bluez/reeve-bluetooth.conf`) denies it everything on `org.bluez` but the calls scanning needs, so
+  it cannot pair, connect, remove devices, change properties or register agents. It refuses to run as root, because
   uid 0 on the host's bus is root on the host; the bundled variant refuses to start next to a host bus for the
   same reason.
 - Bindkeys are stored encrypted by Reeve and by the adapter, travel to the adapter only sealed to its public key,

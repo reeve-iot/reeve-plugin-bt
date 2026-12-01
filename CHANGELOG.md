@@ -12,11 +12,16 @@ Not to be released before the hardware test below has passed.
 
 - Only the bundled `bluetoothd` keeps the container's capabilities (`NET_ADMIN`, `NET_RAW`, `NET_BIND_SERVICE`).
   The entrypoint starts the private `dbus-daemon` and the .NET adapter with none, and every process with
-  `no_new_privs`, so none of them can gain a capability back, not even by executing another program. They still
-  run as uid 0: a Reeve workload manifest cannot declare `SETUID` or `SETGID`, which changing user needs.
+  `no_new_privs`, so executing another program gives none of them more capabilities. They still run as uid 0: a
+  Reeve workload manifest cannot declare `SETUID` or `SETGID`, which changing user needs.
+- Where the kernel offers Landlock, the adapter may write only below its bindkey store and `/tmp`, and
+  `dbus-daemon` only below its socket's directory. Sharing uid 0 and a writable root filesystem with `bluetoothd`,
+  a compromised adapter could otherwise replace a program `bluetoothd`'s restart loop runs and so reach its
+  capabilities. Without Landlock the entrypoint logs a warning and starts them unconfined.
 - The private D-Bus bus admits uid 0 only and lets no one own a name other than `org.bluez`; it used to admit
   everyone and allow everything.
-- `bluetoothd` runs without `--experimental`, which enabled only D-Bus interfaces the adapter does not use.
+- `bluetoothd` runs without `--experimental`, which enabled experimental D-Bus interfaces, drivers and plugins
+  that scanning does not use.
 - The adapter refuses to start the bundled BlueZ next to a host system bus mounted at `/run/dbus`, because uid 0 on
   the host's bus is root on the host.
 - A bindkey store the adapter cannot read fails the start. It used to load empty, and the next save replaced every
@@ -27,12 +32,15 @@ Not to be released before the hardware test below has passed.
 - A host BlueZ variant of the plugin, `reeve-plugin.host.json`. The adapter uses the host's `bluetoothd` over the
   host's system bus, mounted read-only, and runs as uid 65532 with no capabilities, without host networking and
   without root. The host needs a user with uid 65532 and the D-Bus policy file
-  `deploy/host-bluez/reeve-bluetooth.conf`, which lets that uid scan and nothing else. A Reeve workload's
+  `deploy/host-bluez/reeve-bluetooth.conf`, which denies that uid everything on `org.bluez` but the calls scanning
+  needs (BlueZ's own policy lets every local user call it). The host powers the radio. A Reeve workload's
   privileges are fixed in its manifest and every workload of a manifest is deployed, so the variant is a second
   manifest of the same plugin rather than a parameter. Releases do not publish it yet; it is packed from source.
 - Tests of the adapter image without a radio (`tests/container/test-adapter-image.sh`), run in CI on amd64 and
-  arm64: the user, capabilities and `no_new_privs` of every process under each variant's privileges, the D-Bus
-  policies, the restart of `bluetoothd`, the entrypoint's refusals and the hand-over of a root-owned bindkey store.
+  arm64: the user, capabilities and `no_new_privs` of every process under each variant's privileges, what a
+  compromised adapter may write, discovery starting through the private and through a host bus, the D-Bus policies
+  (with BlueZ's own policy on the host), the restart of `bluetoothd`, the entrypoint's refusals and the hand-over
+  of a root-owned bindkey store.
 - Tests of both manifests with the backend's parser and renderers (`tests/manifest/test_manifests.py`).
 
 ### Changed
@@ -41,7 +49,10 @@ Not to be released before the hardware test below has passed.
   before, because its manifest declares `runAsRoot`; started by hand it needs `docker run --user 0`.
 - The image carries `libcap2-bin` (`capsh`), which the entrypoint uses to narrow capabilities.
 - A bindkey store or master key the adapter does not own and cannot narrow to mode 0600 is rewritten as its own,
-  so a store root wrote becomes the host variant's when Reeve gives the volume to its group.
+  so a store root wrote becomes the host variant's when Reeve gives the volume to its group. Moving it back to the
+  bundled variant needs a `chown 0:0` of both files.
+- The adapter powers the radio only when it is off, and takes a `RemoveDevice` that BlueZ refuses as done.
+- The private bus's machine id is fixed when the image is built, so the entrypoint no longer writes under `/etc`.
 
 ### Hardware test (4 December)
 
@@ -49,6 +60,7 @@ Not checked without a radio. Run each with a real dongle before tagging a releas
 
 - [ ] Bundled, Docker: the adapter reports `Online`; BLE scan finds a Xiaomi and a BTHome sensor and their readings
       arrive. `/proc/<pid>/status` shows `CapEff` 0x3400 for `bluetoothd` only, 0 for `dbus-daemon` and `dotnet`.
+      The adapter's log says `Landlock on` on the test host's kernel.
 - [ ] Bundled: `bluetoothd` registers the controller of a dual-mode dongle (no "Failed to create GATT database"),
       without `--experimental`.
 - [ ] Bundled: connecting to a device through the bundled BlueZ (e.g. `bluetoothctl connect` in the container)
@@ -60,7 +72,10 @@ Not checked without a radio. Run each with a real dongle before tagging a releas
 - [ ] Bundled: unplug and replug the dongle; scanning resumes.
 - [ ] Bundled, Kubernetes: the same scan works from the pod.
 - [ ] Host, Docker: with the host's `bluetoothd`, the uid 65532 user and the policy file, the adapter scans as uid
-      65532 with no capabilities and without host networking; a bindkey set through Reeve decodes.
+      65532 with no capabilities and without host networking; a bindkey set through Reeve decodes. The host's
+      paired devices stay paired while the adapter runs (the policy refuses `RemoveDevice`).
+- [ ] Host: with the host's radio powered off, the adapter reports `Degraded` (`AccessDenied`) and starts scanning
+      once `bluetoothctl power on` has run on the host.
 - [ ] Host, Kubernetes: the same on a node prepared as documented, with `runAsNonRoot` and `fsGroup` 65532.
 - [ ] Host: a bindkey volume from the bundled variant is taken over (files become uid 65532, mode 0600) and its
       keys still decode.

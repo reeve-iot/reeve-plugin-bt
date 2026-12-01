@@ -48,7 +48,7 @@ public class FileBindkeyStore : IBindkeyStore
     // written by root. Reeve hands a root-owned store to the adapter's group (privileges.fsGroup) as 0660, which the
     // adapter, not being the owner, cannot narrow; it rewrites the file instead, so that it becomes the adapter's own
     // and readable by its owner only. It is best effort: on a read-only or root-squashed volume the store still loads.
-    internal static void RestrictToOwner(string path)
+    private static void RestrictToOwner(string path)
     {
         if (OperatingSystem.IsWindows())
             return;
