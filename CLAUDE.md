@@ -33,9 +33,11 @@ contracts](docs/architecture/README.md#wire-contracts)) change together, and `As
 
 `<ReeveSdkVersion>` in `Directory.Build.props` is the single SDK pin and stays at or below the oldest host the plugin
 supports; `minBackendVersion` in `reeve-plugin.json` states that floor and `PLUGINDEV_VERSION` in the workflows moves
-with the pin. `Linux.Bluetooth` stays on its prerelease because every stable release pins a vulnerable `Tmds.DBus`, and
-a bump needs a run against a real radio. Plugin and adapter build with the trim and AOT analyzers, so serialize through
-a `JsonSerializerContext`, never the reflection overloads. Keep `<EnableDynamicLoading>true</EnableDynamicLoading>` on
+with the pin. The adapter is published as Native AOT and talks to BlueZ through `Tmds.DBus.Protocol`, with proxies
+generated at build time from `src/Reeve.Adapters.Bluetooth/BlueZ/bluez.xml`; a D-Bus library that builds proxies at run
+time cannot be used, and a bump of `Tmds.DBus.Protocol` needs a run against a real radio. Plugin and adapter build with
+the trim and AOT analyzers, so serialize through a `JsonSerializerContext`, never the reflection overloads, and widen
+adapter telemetry with `ProtocolValues` before it is published. Keep `<EnableDynamicLoading>true</EnableDynamicLoading>` on
 the plugin project.
 
 ## Engineering principles

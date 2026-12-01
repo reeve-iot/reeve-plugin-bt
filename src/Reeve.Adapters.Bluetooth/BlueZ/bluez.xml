@@ -1,8 +1,3 @@
-<!--
-  The subset of the BlueZ D-Bus API the adapter uses. Tmds.DBus.Generator turns it into proxy types at compile
-  time (no reflection or Reflection.Emit at run time), which is what lets the adapter publish as Native AOT.
-  Reference: https://github.com/bluez/bluez/tree/master/doc (org.bluez.Adapter.rst, org.bluez.Device.rst).
--->
 <node>
   <interface name="org.freedesktop.DBus.ObjectManager">
     <method name="GetManagedObjects">

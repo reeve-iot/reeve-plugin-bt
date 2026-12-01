@@ -55,7 +55,6 @@ internal sealed class BlueZDeviceAdapter : IBleDevice
         }
     }
 
-    // The proxy holds no resources of its own; its property watch is disposed by whoever subscribed it.
     public void Dispose()
     {
     }

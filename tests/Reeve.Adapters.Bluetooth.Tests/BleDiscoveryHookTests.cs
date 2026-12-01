@@ -28,7 +28,6 @@ public class BleDiscoveryHookTests : IDisposable
     [Fact]
     public async Task Disposing_after_the_worker_stopped_it_does_not_throw()
     {
-        // BluetoothWorker.StopAsync disposes the hook, then the DI container disposes the singleton on shutdown.
         _hook.Dispose();
 
         await FluentActions.Awaiting(() => _hook.DisposeAsync().AsTask()).Should().NotThrowAsync(

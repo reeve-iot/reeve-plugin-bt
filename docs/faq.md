@@ -141,7 +141,7 @@ The bindkey actions are plugin instance actions, and Reeve allows instance actio
 
 ### Which library does the adapter use to talk to BlueZ?
 
-The adapter drives its bundled BlueZ through `Tmds.DBus.Protocol`, with proxies for the BlueZ interfaces it uses
-generated at build time by `Tmds.DBus.Generator` from
+The adapter drives BlueZ, bundled or the host's, through `Tmds.DBus.Protocol`, with proxies for the BlueZ interfaces
+it uses generated at build time by `Tmds.DBus.Generator` from
 [src/Reeve.Adapters.Bluetooth/BlueZ/bluez.xml](../src/Reeve.Adapters.Bluetooth/BlueZ/bluez.xml). Nothing is generated
 at run time, so the adapter ships as a Native AOT binary.

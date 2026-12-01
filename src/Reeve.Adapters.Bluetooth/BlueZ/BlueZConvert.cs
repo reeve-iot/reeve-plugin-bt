@@ -18,11 +18,6 @@ internal static class BlueZConvert
         ServiceData = props.ServiceData is { } service ? Bytes(service) : null,
     };
 
-    /// <remarks>
-    /// Only properties that carry a new value count. The generated Has*Changed flags are also true for invalidated
-    /// properties, and BlueZ invalidates RSSI on every device when discovery stops or the adapter powers off; treating
-    /// that as a change would re-emit stale advertisements (Linux.Bluetooth kept invalidations apart as well).
-    /// </remarks>
     public static BlePropertyChanges ToChanges(IChangedDevice1Properties changes)
     {
         var changed = new List<KeyValuePair<string, object?>>(3);
