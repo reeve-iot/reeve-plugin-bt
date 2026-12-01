@@ -64,6 +64,19 @@ jobs:
           outputs: type=oci,dest=${{ runner.temp }}/image/image.tar
           cache-from: type=gha,scope=bluetooth-adapter-${{ matrix.arch }}
           cache-to: type=gha,scope=bluetooth-adapter-${{ matrix.arch }},mode=max
+      - name: Load the image for the container tests
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: src/Reeve.Adapters.Bluetooth/Dockerfile
+          platforms: linux/${{ matrix.arch }}
+          provenance: false
+          sbom: false
+          load: true
+          tags: reeve-bluetooth-adapter:ci
+          cache-from: type=gha,scope=bluetooth-adapter-${{ matrix.arch }}
+      - name: Test the image's processes, privileges and D-Bus policies
+        run: bash tests/container/test-adapter-image.sh reeve-bluetooth-adapter:ci
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ci-adapter-image-${{ matrix.arch }}
@@ -94,16 +107,25 @@ jobs:
           mkdir -p dist
           bash tools/image-index.sh reeve-plugin.json dist/image-index.json \
             images/ci-adapter-image-amd64/image.tar images/ci-adapter-image-arm64/image.tar > dist/image-digest.txt
-      - name: Pack the plugin without a signature
+      - name: Install the Reeve plugin tool
+        run: dotnet tool install Reeve.PluginDev --version "$PLUGINDEV_VERSION" --tool-path "$RUNNER_TEMP/reeve-tools"
+      - name: Test the manifests with the backend's parser and renderers
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet --require-hashes -r tests/manifest/requirements.txt
+          "$RUNNER_TEMP/venv/bin/python" tests/manifest/test_manifests.py "$RUNNER_TEMP/reeve-tools/reeve-plugindev"
+      - name: Pack both variants of the plugin without a signature
         run: |
           set -euo pipefail
           digest="$(cat dist/image-digest.txt)"
-          jq --arg digest "$digest" '.deployment.workloads[0].image.digest = $digest' \
-            reeve-plugin.json > "$RUNNER_TEMP/reeve-plugin.json"
-          dotnet tool install Reeve.PluginDev --version "$PLUGINDEV_VERSION" --tool-path "$RUNNER_TEMP/reeve-tools"
-          "$RUNNER_TEMP/reeve-tools/reeve-plugindev" pack \
-            --project src/Reeve.Plugins.Bluetooth/Reeve.Plugins.Bluetooth.csproj \
-            --manifest "$RUNNER_TEMP/reeve-plugin.json" \
-            --out "$RUNNER_TEMP/pack-out" \
-            --version 0.0.0-ci \
-            --unsigned
+          for manifest in reeve-plugin.json reeve-plugin.host.json; do
+            jq --arg digest "$digest" '.deployment.workloads[0].image.digest = $digest' \
+              "$manifest" > "$RUNNER_TEMP/reeve-plugin.json"
+            "$RUNNER_TEMP/reeve-tools/reeve-plugindev" pack \
+              --project src/Reeve.Plugins.Bluetooth/Reeve.Plugins.Bluetooth.csproj \
+              --manifest "$RUNNER_TEMP/reeve-plugin.json" \
+              --out "$RUNNER_TEMP/pack-out/${manifest%.json}" \
+              --version 0.0.0-ci \
+              --unsigned
+          done

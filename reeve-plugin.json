@@ -51,6 +51,7 @@
           { "name": "REEVE_WORKLOAD_TOKEN", "from": "bootstrap:workloadToken" },
           { "name": "REEVE_SPEC_HASH", "from": "bootstrap:specHash" },
           { "name": "REEVE_INSTANCE_ID", "from": "bootstrap:instanceId" },
+          { "name": "REEVE_BT_BLUEZ_SOURCE", "from": "literal:bundled" },
           { "name": "Bluetooth__AdapterName", "from": "parameter:adapterName" },
           { "name": "Bluetooth__MinRssiDbm", "from": "parameter:minRssiDbm" },
           { "name": "Bluetooth__OfflineTimeoutMinutes", "from": "parameter:offlineTimeoutMinutes" },

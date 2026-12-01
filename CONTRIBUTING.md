@@ -30,7 +30,8 @@ package's licence cannot be reproduced. See [THIRD-PARTY-NOTICES.md](THIRD-PARTY
 ### Plugin package
 
 `reeve-plugindev pack`, from the `Reeve.PluginDev` dotnet tool, publishes the plugin, strips the assemblies the
-host provides and writes the release manifest and layer:
+host provides and writes the release manifest and layer. Pass `--manifest reeve-plugin.host.json` for the host
+BlueZ variant:
 
 ```bash
 dotnet tool install Reeve.PluginDev --version 1.1.0 --tool-path .reeve-tools
@@ -47,6 +48,34 @@ sh tools/third-party-notices/test-os-packages.sh
 
 The tests need no radio and no running Reeve: the adapter tests run against fakes of BlueZ and an in-process mock
 of the workload gateway, and the plugin tests use `Reeve.PluginAuthoring.TestKit`.
+
+### Manifests
+
+The plugin has two manifests, `reeve-plugin.json` (bundled BlueZ) and `reeve-plugin.host.json` (the host's
+BlueZ), which must differ only in the deployment's privileges and what follows from them.
+`tests/manifest/test_manifests.py` validates both with the backend's parser, renders their Kubernetes and Docker
+Compose deployments with `reeve-plugindev deploy render`, and checks the privileges each one gets. It needs
+PyYAML:
+
+```bash
+python3 -m venv .venv && .venv/bin/pip install --require-hashes -r tests/manifest/requirements.txt
+.venv/bin/python tests/manifest/test_manifests.py .reeve-tools/reeve-plugindev
+```
+
+### Adapter image
+
+`tests/container/test-adapter-image.sh` runs the image under the privileges Reeve gives each variant and checks
+every process's user, capabilities and `no_new_privs` in `/proc/<pid>/status`, the private and host D-Bus
+policies, the restart of `bluetoothd`, the migration of a bindkey store root wrote, and the entrypoint's
+refusals. A fake `bluetoothd` (`tests/container/dbus_probe.py`) stands in for BlueZ, so it needs Docker but no
+radio. It builds a probe image (the image plus Python) from `tests/container/Dockerfile.probe`.
+
+```bash
+bash tests/container/test-adapter-image.sh reeve-bluetooth-adapter:dev
+```
+
+CI runs both, the container tests on amd64 and arm64. What needs a radio is in the hardware checklist of the
+release's CHANGELOG section.
 
 ## Proposing a change
 

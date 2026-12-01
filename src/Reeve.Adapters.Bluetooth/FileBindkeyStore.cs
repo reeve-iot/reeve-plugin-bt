@@ -44,17 +44,33 @@ public class FileBindkeyStore : IBindkeyStore
 
     private const UnixFileMode OwnerOnly = UnixFileMode.UserRead | UnixFileMode.UserWrite;
 
-    // A store written by an earlier version may have been created with the process umask.
-    // It is best effort: on a read-only or root-squashed volume the store still loads.
-    private static void RestrictToOwner(string path)
+    // A store written by an earlier version may have been created with the process umask, and before 1.2.0 it was
+    // written by root. Reeve hands a root-owned store to the adapter's group (privileges.fsGroup) as 0660, which the
+    // adapter, not being the owner, cannot narrow; it rewrites the file instead, so that it becomes the adapter's own
+    // and readable by its owner only. It is best effort: on a read-only or root-squashed volume the store still loads.
+    internal static void RestrictToOwner(string path)
     {
         if (OperatingSystem.IsWindows())
             return;
 
         try
         {
-            if ((File.GetUnixFileMode(path) & ~OwnerOnly) != 0)
-                File.SetUnixFileMode(path, OwnerOnly);
+            if ((File.GetUnixFileMode(path) & ~OwnerOnly) == 0)
+                return;
+            File.SetUnixFileMode(path, OwnerOnly);
+            return;
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
+        catch (IOException)
+        {
+            return;
+        }
+
+        try
+        {
+            WriteOwnerOnly(path, File.ReadAllBytes(path));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -88,12 +104,14 @@ public class FileBindkeyStore : IBindkeyStore
             if (File.Exists(_filePath))
             {
                 RestrictToOwner(_filePath);
+                // A store the adapter cannot read fails the start rather than loading empty: the next save would
+                // otherwise replace every stored key. A corrupt store loads empty, as before.
+                var json = File.ReadAllText(_filePath);
                 try
                 {
-                    var json = File.ReadAllText(_filePath);
                     _encryptedKeys = JsonSerializer.Deserialize(json, AdapterJsonContext.Default.DictionaryStringString) ?? new();
                 }
-                catch
+                catch (JsonException)
                 {
                     _encryptedKeys = new();
                 }

@@ -7,10 +7,16 @@ How to install, configure, upgrade and back up the Bluetooth LE integration.
 - Reeve 1.1.0 or later. The plugin's floor is the `minBackendVersion` in `reeve-plugin.json`. The plugin needs
   the permissions `storage`, `workloads.deploy` and `workloads.command`.
 - A 64-bit Linux node (`linux/amd64` or `linux/arm64`) with a working BLE radio, built in or a USB dongle (`hciconfig` lists it as an
-  `hciN`). The adapter runs its own BlueZ inside the container, so the host needs no `bluetoothd` and no D-Bus
-  mount. No other `bluetoothd` may be bound to the same radio; the symptom is `l2cap EADDRINUSE`.
-- Host networking, a root container and the capabilities `NET_ADMIN`, `NET_RAW` and `NET_BIND_SERVICE`. Host
-  networking is needed because the kernel's Bluetooth HCI socket belongs to the host's network namespace.
+  `hciN`).
+- One of the two variants of the plugin (see [Privileges](#privileges)):
+  - **Bundled BlueZ** (`reeve-plugin.json`, the default). The adapter runs its own BlueZ inside the container, so
+    the host needs no `bluetoothd` and no D-Bus mount. No other `bluetoothd` may be bound to the same radio; the
+    symptom is `l2cap EADDRINUSE`. It needs host networking, because the kernel's Bluetooth sockets belong to the
+    host's network namespace, a container that starts as root, and the capabilities `NET_ADMIN`, `NET_RAW` and
+    `NET_BIND_SERVICE`.
+  - **Host BlueZ** (`reeve-plugin.host.json`). The adapter uses the host's `bluetoothd` over the host's system
+    bus, and runs as uid 65532 with no capabilities and no host networking. The host needs `dbus-daemon`,
+    `bluetoothd`, a user with uid 65532 and a D-Bus policy file; see [Host BlueZ](#host-bluez).
 - Nodes that can pull `ghcr.io/reeve-iot/reeve-plugin-bt/bluetooth-adapter`. To pull through a mirror, copy the
   whole multi-architecture index with every platform so that its digest stays unchanged (for example with
   `oras cp` or `skopeo copy --all`; a copy of one platform has another digest), and add the registry to Reeve's
@@ -28,8 +34,8 @@ Reeve deploys and reconciles it, issuing the adapter's gateway credentials per i
 | Property | Value |
 |---|---|
 | Workload | `ble-adapter`, kind `single-node`, image platforms `linux/amd64` and `linux/arm64` |
-| Network | `hostNetwork: true` |
-| Privileges | capabilities `NET_ADMIN`, `NET_RAW`, `NET_BIND_SERVICE`; `runAsRoot: true` |
+| Network | bundled: `hostNetwork: true`; host BlueZ: the cluster network |
+| Privileges | bundled: capabilities `NET_ADMIN`, `NET_RAW`, `NET_BIND_SERVICE`, `runAsRoot: true`; host BlueZ: no capabilities, `hostDbus: true`, `fsGroup: 65532` |
 | Volume | `bindkeys`, 64Mi, mounted at `/data`, criticality `recoverable` |
 | Health | `adapter-session`, heartbeat every 30 s |
 | Permissions | `storage`, `workloads.deploy`, `workloads.command`, all required |
@@ -43,6 +49,9 @@ On Kubernetes, label each node that has a radio and set the `nodeSelector` param
 ```bash
 kubectl label node <node> reeve-iot.dev/ble=true
 ```
+
+Both variants need a Kubernetes namespace whose Pod Security admission level allows them: the bundled variant
+uses host networking and the host BlueZ variant a `hostPath` mount, and the `baseline` level allows neither.
 
 Under the Manual workload provider, Reeve renders the adapter's deployment for you to apply yourself; see
 [workload configuration](https://github.com/reeve-iot/reeve/blob/main/docs/operations/workloads-configuration.md)
@@ -61,8 +70,95 @@ environment variable.
 | `offlineTimeoutMinutes` | `Bluetooth__OfflineTimeoutMinutes` | `10` | Minutes without an advertisement before a device is reported offline. |
 | `rawAdvertisementLogging` | `Bluetooth__RawAdvertisementLogging` | `false` | Logs, at `Information` level, each device the adapter announces (vendor and product) and each device that goes offline. For debugging. |
 
+The host BlueZ variant has one more:
+
+| Parameter | Environment variable | Default | Effect |
+|---|---|---|---|
+| `dbusHostPath` | `REEVE_BT_HOST_DBUS_DIR` | `/var/run/dbus` | The host directory that holds the system bus socket (`system_bus_socket`). Reeve mounts it read-only at the same path in the container. |
+
 Reeve also sets `REEVE_GATEWAY_URL`, `REEVE_WORKLOAD_TOKEN`, `REEVE_SPEC_HASH` and `REEVE_INSTANCE_ID`, and the
-manifest fixes `Bluetooth__BindkeyStorePath` to `/data/bindkeys.dat`.
+manifest fixes `Bluetooth__BindkeyStorePath` to `/data/bindkeys.dat` and `REEVE_BT_BLUEZ_SOURCE` to `bundled` or
+`host`.
+
+## Privileges
+
+What runs in the adapter's container, as which user and with which capabilities. Every process runs with
+`no_new_privs`, so none can gain a capability it does not hold.
+
+| Variant | Process | User | Capabilities |
+|---|---|---|---|
+| Bundled BlueZ | `bluetoothd` and the loop that restarts it | root (uid 0) | `NET_ADMIN`, `NET_RAW`, `NET_BIND_SERVICE` |
+| Bundled BlueZ | `dbus-daemon` (the container's private bus) | root (uid 0) | none |
+| Bundled BlueZ | the .NET adapter | root (uid 0) | none |
+| Host BlueZ | the .NET adapter, the only process | `reeve` (uid 65532, gid 65532) | none, and an empty bounding set |
+
+The bundled variant's container starts as root with `NET_ADMIN`, `NET_RAW` and `NET_BIND_SERVICE`, which Reeve
+asks you to consent to at install. Its entrypoint then leaves those capabilities to `bluetoothd` alone. Its
+processes keep uid 0: a Reeve workload manifest cannot declare `SETUID` or `SETGID`, which changing user needs. To
+run the adapter without root, use the host BlueZ variant. The
+[architecture overview](../architecture/README.md#privileges) explains why.
+
+## Host BlueZ
+
+The host BlueZ variant (`reeve-plugin.host.json`) uses the host's `bluetoothd` instead of the bundled one, and
+runs the adapter as uid 65532 with no capabilities, without host networking and without root. Install it in place
+of the bundled variant, not next to it: both are the Bluetooth plugin.
+
+Releases do not publish the host BlueZ variant yet; they publish the bundled one. Until they do, pack it from the
+release's source with `reeve-plugindev pack --manifest reeve-plugin.host.json` (see
+[CONTRIBUTING.md](../../CONTRIBUTING.md#plugin-package)), with the release's image digest stamped into the
+manifest.
+
+Prepare every node that may run the adapter (with Kubernetes, every node the `nodeSelector` matches):
+
+1. Run BlueZ: `bluetoothd` on the system bus, with the radio. On most distributions:
+
+   ```bash
+   sudo apt install bluez            # or dnf, pacman, apk
+   sudo systemctl enable --now bluetooth
+   bluetoothctl list                 # lists the controller
+   ```
+
+2. Create a system user with uid 65532. `dbus-daemon` refuses connections from a uid the host does not know,
+   whatever its policy says. The name does not matter; skip this step if uid 65532 exists already.
+
+   ```bash
+   sudo useradd --system --uid 65532 --user-group --no-create-home --shell /usr/sbin/nologin reeve-bluetooth
+   ```
+
+3. Let uid 65532 call `org.bluez`. Install
+   [deploy/host-bluez/reeve-bluetooth.conf](../../deploy/host-bluez/reeve-bluetooth.conf), which allows the
+   `org.bluez.Adapter1`, `ObjectManager`, `Properties` and `Introspectable` interfaces of `org.bluez` and nothing
+   else (no pairing, no agents, no name of its own), and reload the bus:
+
+   ```bash
+   sudo install -m 0644 reeve-bluetooth.conf /etc/dbus-1/system.d/reeve-bluetooth.conf
+   sudo systemctl reload dbus
+   ```
+
+4. Check that uid 65532 can reach BlueZ:
+
+   ```bash
+   sudo -u reeve-bluetooth dbus-send --system --print-reply --dest=org.bluez / \
+     org.freedesktop.DBus.ObjectManager.GetManagedObjects
+   ```
+
+   The reply lists `/org/bluez/hci0`. `AccessDenied` means the policy file is missing or the bus was not reloaded.
+
+The system bus socket must be `system_bus_socket` in the directory the `dbusHostPath` parameter names, by default
+`/var/run/dbus` (a link to `/run/dbus` on most distributions). Reeve mounts that directory read-only into the
+container.
+
+With Docker, nothing else is needed: Reeve starts the container as `65532:65532` with every capability dropped,
+`no-new-privileges`, the volume handed to group 65532 and the bus directory mounted read-only. To hand the volume
+to the group, Reeve's Docker provider runs a short-lived helper from `docker.io/library/busybox` (pinned by
+digest), so a node that pulls through a mirror needs that image mirrored too. With Kubernetes,
+the pod runs with `runAsNonRoot` (the image's user is 65532), `allowPrivilegeEscalation: false`, every
+capability dropped, `fsGroup: 65532` and a read-only `hostPath` volume for the bus directory. Do not enable user
+namespaces for the adapter (`security.userNamespace`): the host's bus would then see another uid.
+
+`bluetoothd` belongs to the host now. Keep the bundled variant off that radio, and leave the radio's power and
+rfkill state to the host. The adapter powers the radio on when it starts scanning, as before.
 
 ## Configuration reference
 
@@ -127,7 +223,10 @@ run the removal again while it is online.
 
 The adapter stores keys encrypted in `bindkeys.dat`, with the master key beside it in `bindkeys.dat.key`
 (mode 0600). Keep both on the same persistent volume: without either one the adapter cannot read its keys, and
-the encrypted sensors stay undecoded until the plugin has handed the keys back.
+the encrypted sensors stay undecoded until the plugin has handed the keys back. The files belong to root in the
+bundled variant and to uid 65532 in the host BlueZ variant. A store that root wrote is handed over to uid 65532
+when it is first used by the host variant: Reeve gives the volume to group 65532, and the adapter rewrites both
+files as its own, readable by itself only.
 
 ## Remote dongle over USB/IP
 
