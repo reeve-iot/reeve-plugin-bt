@@ -75,8 +75,33 @@ With `no_new_privs` set, a process whose permitted set was emptied gets nothing 
 program, not even as root: the kernel caps the new program's capabilities at the old permitted set. The bounding
 set stays the container's (`CapBnd` 0x3400), because dropping it needs `CAP_SETPCAP`, which a manifest cannot
 declare; it gives nothing to a process with an empty permitted set under `no_new_privs`. The adapter, which parses
-untrusted radio input and talks to the network, so holds no capability at all. It still runs as uid 0, and owns
-the files in the container that root owns.
+untrusted radio input and talks to the network, so holds no capability at all.
+
+Capabilities alone do not separate the adapter from `bluetoothd`, though: both run as uid 0, and uid 0 may write
+every file root owns, which is nearly all of the container's root filesystem, and rename the directories in `/`.
+A compromised adapter could replace a program or library that `bluetoothd`'s restart loop runs, or that the
+entrypoint runs when Docker restarts the container, and kill `bluetoothd`; the replacement would then run with
+`bluetoothd`'s capabilities. Re-owning the image's files does not help, because the container's `/` belongs to
+root whatever the image says. So the entrypoint also confines the adapter and `dbus-daemon` with Landlock
+(`setpriv --landlock-*`), which needs no privilege under `no_new_privs`: they may read and execute anywhere, but
+write only below the directories they need, and nowhere else, whoever owns the files:
+
+| Process | May write below |
+|---|---|
+| the .NET adapter | the bindkey store's directory (`/data`), `/tmp`, and `/dev/null` |
+| `dbus-daemon` | `/run/reeve-dbus` (its socket), and `/dev/null` |
+
+Landlock needs Linux 5.13 or later with `landlock` among its security modules (`/sys/kernel/security/lsm`; most
+distribution kernels have it), and a seccomp profile that lets the `landlock_*` system calls through (Docker's
+default profile does; with Kubernetes it depends on the runtime's `RuntimeDefault` profile).
+The entrypoint takes the widest set of rights the kernel offers (`refer` from 5.19, `truncate` from 6.2). Where
+Landlock is missing, it logs a warning and starts the processes without it; capabilities are then narrowed as
+above, but a compromised adapter could reach `bluetoothd`'s capabilities through the filesystem. The adapter's log
+states which applies (`Landlock on` or `off`).
+
+What Landlock leaves to a compromised adapter: it can still kill `bluetoothd` and `dbus-daemon` (the same uid), and
+it is `bluetoothd`'s client on the private bus, as it has to be. It can no longer write `bluetoothd`'s state in
+`/var/lib/bluetooth`, nor anything under `/usr`, `/etc` or `/run`.
 
 `bluetoothd` needs `NET_ADMIN` for the kernel's Bluetooth management socket and `NET_BIND_SERVICE` for the L2CAP
 PSMs below 0x1001 it listens on: SDP on PSM 1 and ATT over BR/EDR on PSM 31. Without `NET_BIND_SERVICE` it cannot
@@ -85,8 +110,9 @@ create the GATT database of a dual-mode controller and does not register the con
 has completed. BlueZ's own systemd unit keeps the same two (`CapabilityBoundingSet=CAP_NET_ADMIN
 CAP_NET_BIND_SERVICE`). `NET_RAW` is kept for raw HCI access; BlueZ 5.85's `bluetoothd` opens no raw HCI socket,
 so it is a candidate for removal once a hardware test shows the bundled stack works without it. `bluetoothd`
-runs without `--experimental`: that flag enables only D-Bus interfaces the adapter does not use (advertisement
-monitors, `ConnectDevice`, `PreferredBearer`).
+runs without `--experimental`: that flag enables experimental D-Bus interfaces (advertisement monitors,
+`ConnectDevice`, `PreferredBearer`) and experimental drivers and plugins (LE Audio's BAP, BASS, VCP, CSIP and MCP,
+ASHA, the admin plugin), none of which scanning uses.
 
 The private bus admits uid 0 only, lets it own `org.bluez` and no other name, and lets it call `org.bluez` and the
 bus itself. The entrypoint refuses to start the bundled stack when a host system bus is mounted at `/run/dbus`
@@ -96,9 +122,14 @@ bus itself. The entrypoint refuses to start the bundled stack when a host system
 In the host variant the whole container runs as uid 65532 (`reeve`, the image's `USER`) with no capabilities and
 an empty bounding set. Kubernetes runs it with `runAsNonRoot` and the image's numeric user; Docker with
 `--user 65532:65532`. The bindkey volume is handed to group 65532 (`privileges.fsGroup`). The host's D-Bus policy
-decides what uid 65532 may do on the host's bus; `deploy/host-bluez/reeve-bluetooth.conf` lets it call
-`org.bluez.Adapter1`, `ObjectManager`, `Properties` and `Introspectable` on `org.bluez` and nothing else. The
-entrypoint refuses the host variant as root, because uid 0 on the host's bus is root on the host.
+decides what uid 65532 may do on the host's bus. BlueZ's own policy lets every local user call `org.bluez`, so
+`deploy/host-bluez/reeve-bluetooth.conf` first denies uid 65532 everything on `org.bluez`, then allows only what
+scanning needs: `ObjectManager.GetManagedObjects`, `Properties.Get` and `GetAll`, `Introspect`, and
+`Adapter1.SetDiscoveryFilter`, `GetDiscoveryFilters`, `StartDiscovery` and `StopDiscovery`. It cannot set a
+property (so it cannot power the radio: the host does), pair, connect, remove a device, or register an agent or a
+profile. The adapter sets `Powered` only on a radio that is off, and takes a refused `RemoveDevice` as done (the
+host's `bluetoothd` drops devices nobody paired by itself). The entrypoint confines the adapter with Landlock here
+too, and refuses the host variant as root, because uid 0 on the host's bus is root on the host.
 
 A single manifest cannot offer both variants behind a parameter: Reeve fixes a workload's privileges in its
 manifest, deploys every workload a manifest declares for each plugin instance, and lets a parameter narrow only
@@ -280,8 +311,9 @@ learned from the other.
 - The plugin never uses D-Bus or BlueZ. The adapter's only connections outside its container are its gateway
   session and, in the host variant, the host's system bus.
 - No process of the adapter holds a capability it does not need, and none runs without `no_new_privs`. The
-  adapter itself holds none. The host variant never runs as root. `tests/container/test-adapter-image.sh` checks
-  every process of both variants.
+  adapter itself holds none, and where the kernel offers Landlock it writes only below its bindkey store and
+  `/tmp`. The host variant never runs as root. `tests/container/test-adapter-image.sh` checks every process of
+  both variants, and what a compromised adapter can write.
 - The adapter runs JIT-compiled and untrimmed. Its D-Bus library builds proxies with `Reflection.Emit`, which
   the trim and AOT analyzers cannot see.
 - A bindkey is never sent unencrypted, never logged and never stored in a checkpoint.

@@ -22,7 +22,7 @@ The integration only reads sensors. No Bluetooth device can be controlled throug
   |---|---|---|
   | BlueZ | a private `bluetoothd` and `dbus-daemon` in the container; the host needs neither, and no other `bluetoothd` may use the radio | the host's `bluetoothd`, over the host's system bus, mounted read-only |
   | Container | starts as root, host networking, `NET_ADMIN`, `NET_RAW`, `NET_BIND_SERVICE` | uid 65532, no capabilities, no host networking |
-  | Processes | `bluetoothd` keeps the three capabilities; `dbus-daemon` and the adapter run with none, still as uid 0 | the adapter alone, as uid 65532, with none |
+  | Processes | `bluetoothd` keeps the three capabilities; `dbus-daemon` and the adapter run with none, still as uid 0, and (with Landlock) write only below their own directories | the adapter alone, as uid 65532, with none |
   | Host setup | none | a user with uid 65532 and a D-Bus policy file |
 
   Each manifest declares what its container needs, and Reeve asks for consent at install. Every process runs with

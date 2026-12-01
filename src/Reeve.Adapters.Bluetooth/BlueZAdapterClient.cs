@@ -43,7 +43,12 @@ public class BlueZAdapterClient : IBluetoothAdapterClient, IDisposable
             session.Track(await adapter.WatchPropertiesAsync(changes => OnAdapterPropertiesChanged(armed, changes)));
             await WatchRemovalsAsync(session);
 
-            await adapter.SetPoweredAsync(true);
+            // Only a radio that is off is powered on: on a host's bluetoothd the adapter may not set properties, and
+            // the host powers its radio itself.
+            if (!await adapter.GetPoweredAsync())
+            {
+                await adapter.SetPoweredAsync(true);
+            }
 
             await adapter.SetDiscoveryFilterAsync(new Dictionary<string, object>
             {

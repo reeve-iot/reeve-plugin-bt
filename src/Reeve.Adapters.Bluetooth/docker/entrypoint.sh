@@ -10,6 +10,9 @@
 # They all keep uid 0: changing user needs SETUID and SETGID, which a Reeve workload manifest cannot declare.
 # With no_new_privs set, a process whose permitted set was emptied cannot get a capability back, not even by
 # executing another program as root. The entrypoint sets no_new_privs itself as well, in case a runtime did not.
+# Sharing uid 0 and a writable root filesystem with bluetoothd, the adapter could still replace a program that
+# bluetoothd's restart loop runs; so where the kernel offers Landlock, the adapter and dbus-daemon may read and
+# execute anywhere but write only below the directories they need (the bindkey store, /tmp, the bus's socket).
 #
 # REEVE_BT_BLUEZ_SOURCE=host (the plugin manifest reeve-plugin.host.json). The adapter uses the host's
 # bluetoothd over the host's system bus, mounted read-only at REEVE_BT_HOST_DBUS_DIR (by default /var/run/dbus,
@@ -36,20 +39,59 @@ fail() {
   exit 78
 }
 
+# Landlock. The filesystem rights it handles grow with the kernel: refer since Linux 5.19 (ABI 2), truncate since
+# 6.2 (ABI 3). probe_landlock picks the widest set the kernel takes, or turns Landlock off.
+LANDLOCK_BASE=execute,write-file,read-file,read-dir,remove-dir,remove-file,make-char,make-dir,make-reg,make-sock,make-fifo,make-block,make-sym
+LANDLOCK_HANDLED=
+LANDLOCK=off
+
+# Prints the setpriv options that let a process read and execute anywhere but write only below the given
+# directories and to /dev/null, or nothing while Landlock is off. Below those directories it may do anything but
+# execute and make device nodes. The paths hold no blanks, so the caller may split the output on them.
+landlock_opts() {
+  [ "$LANDLOCK" = on ] || return 0
+  rw=$(printf ',%s,' "$LANDLOCK_HANDLED" | sed -e 's/,execute,/,/; s/,make-char,/,/; s/,make-block,/,/; s/^,//; s/,$//')
+  printf '%s' "--landlock-access fs:${LANDLOCK_HANDLED} --landlock-rule path-beneath:read-file,read-dir,execute:/"
+  printf ' %s' "--landlock-rule path-beneath:read-file,write-file:/dev/null"
+  for path in "$@"; do
+    printf ' %s' "--landlock-rule path-beneath:${rw}:${path}"
+  done
+}
+
+# Turns Landlock on with the widest set of rights the kernel takes, or leaves it off, with a warning, where the
+# kernel (or the runtime's seccomp profile) offers none.
+probe_landlock() {
+  for handled in "${LANDLOCK_BASE},refer,truncate" "${LANDLOCK_BASE},refer" "$LANDLOCK_BASE"; do
+    LANDLOCK_HANDLED=$handled
+    LANDLOCK=on
+    # shellcheck disable=SC2046 # landlock_opts prints blank-separated options
+    if setpriv $(landlock_opts /tmp) -- true 2>/dev/null; then
+      return 0
+    fi
+  done
+  LANDLOCK=off
+  log "WARNING: the kernel offers no Landlock here, so the adapter and dbus-daemon may write wherever uid ${START_UID} may"
+}
+
 # Runs a command with exactly the given capabilities (a comma-separated list, or empty for none) as permitted and
-# effective set, and no inheritable or ambient ones, under no_new_privs.
+# effective set, and no inheritable or ambient ones, under no_new_privs. The second argument lists the
+# directories, blank-separated, below which it may write (Landlock), or is '-' to leave it unconfined.
 with_caps() {
   caps=$1
-  shift
-  setpriv --no-new-privs --inh-caps=-all --ambient-caps=-all -- \
+  writable=$2
+  shift 2
+  # shellcheck disable=SC2046,SC2086 # landlock_opts prints blank-separated options; $writable is a list
+  setpriv --no-new-privs $([ "$writable" = - ] || landlock_opts $writable) --inh-caps=-all --ambient-caps=-all -- \
     capsh --caps="${caps:+${caps}=ep}" --shell=/bin/sh -- -c 'exec "$0" "$@"' "$@"
 }
 
 # with_caps in place of the entrypoint itself.
 exec_with_caps() {
   caps=$1
-  shift
-  exec setpriv --no-new-privs --inh-caps=-all --ambient-caps=-all -- \
+  writable=$2
+  shift 2
+  # shellcheck disable=SC2046,SC2086 # as in with_caps
+  exec setpriv --no-new-privs $([ "$writable" = - ] || landlock_opts $writable) --inh-caps=-all --ambient-caps=-all -- \
     capsh --caps="${caps:+${caps}=ep}" --shell=/bin/sh -- -c 'exec "$0" "$@"' "$@"
 }
 
@@ -83,6 +125,19 @@ SOURCE=$(printf '%s' "${REEVE_BT_BLUEZ_SOURCE:-bundled}" | tr -d '[:space:]' | t
 [ -n "$SOURCE" ] || SOURCE=bundled
 START_UID=$(id -u)
 
+# The adapter writes its bindkey store and master key, and .NET writes below /tmp. The store's directory is created
+# here, because under Landlock the adapter may not create it.
+STORE_PATH="${Bluetooth__BindkeyStorePath:-/var/lib/reeve-bluetooth/bindkeys.dat}"
+STORE_DIR="${STORE_PATH%/*}"
+mkdir -p "${STORE_DIR:-/}" 2>/dev/null || true
+ADAPTER_WRITES="/tmp"
+if [ -n "$STORE_DIR" ] && [ -d "$STORE_DIR" ] && [ "$STORE_DIR" != / ]; then
+  ADAPTER_WRITES="$ADAPTER_WRITES $STORE_DIR"
+fi
+case "$ADAPTER_WRITES" in
+  *[[:space:]]*[[:space:]]*) fail "the bindkey store path '${STORE_PATH}' must not contain blanks" ;;
+esac
+
 case "$SOURCE" in
   host)
     HOST_DBUS_DIR="${REEVE_BT_HOST_DBUS_DIR:-/var/run/dbus}"
@@ -98,8 +153,10 @@ case "$SOURCE" in
     fi
     export DBUS_SYSTEM_BUS_ADDRESS="unix:path=${HOST_DBUS_SOCKET}"
     log "using the host's bluetoothd over ${HOST_DBUS_SOCKET}; starting neither dbus-daemon nor bluetoothd"
-    log "launching adapter as uid ${START_UID} (adapter=${ADAPTER})"
-    exec setpriv --no-new-privs -- dotnet Reeve.Adapters.Bluetooth.dll
+    probe_landlock
+    log "launching adapter as uid ${START_UID} (adapter=${ADAPTER}, writes only below: ${ADAPTER_WRITES}, Landlock ${LANDLOCK})"
+    # shellcheck disable=SC2046,SC2086 # as in with_caps
+    exec setpriv --no-new-privs $(landlock_opts $ADAPTER_WRITES) -- dotnet Reeve.Adapters.Bluetooth.dll
     ;;
   bundled) ;;
   *) fail "unknown REEVE_BT_BLUEZ_SOURCE '${REEVE_BT_BLUEZ_SOURCE}'; expected 'bundled' or 'host'" ;;
@@ -118,16 +175,14 @@ for tool in setpriv capsh; do
 done
 
 export DBUS_SYSTEM_BUS_ADDRESS="unix:path=${PRIVATE_DBUS_SOCKET}"
+probe_landlock
 
-mkdir -p "$PRIVATE_DBUS_DIR"
-[ -f /etc/machine-id ] || dbus-uuidgen --ensure=/etc/machine-id 2>/dev/null || true
-if [ ! -f /var/lib/dbus/machine-id ]; then
-  mkdir -p /var/lib/dbus
-  cp -f /etc/machine-id /var/lib/dbus/machine-id 2>/dev/null || true
-fi
+# Docker keeps /run across a restart of the container: start the bus's directory afresh.
+rm -rf "$PRIVATE_DBUS_DIR"
+mkdir -m 0755 "$PRIVATE_DBUS_DIR"
 
-log "starting private system dbus-daemon on ${PRIVATE_DBUS_SOCKET} without capabilities"
-with_caps "$ADAPTER_CAPS" dbus-daemon --config-file="$PRIVATE_DBUS_CONFIG" --fork
+log "starting private system dbus-daemon on ${PRIVATE_DBUS_SOCKET} without capabilities (writes only below ${PRIVATE_DBUS_DIR}, Landlock ${LANDLOCK})"
+with_caps "$ADAPTER_CAPS" "$PRIVATE_DBUS_DIR" dbus-daemon --config-file="$PRIVATE_DBUS_CONFIG" --fork
 
 i=0
 while [ ! -S "$PRIVATE_DBUS_SOCKET" ]; do
@@ -149,13 +204,13 @@ done
 
 if [ -n "$BLUETOOTHD" ]; then
   log "starting bundled bluetoothd ($BLUETOOTHD) on the private bus with ${BLUEZ_CAPS}; it is restarted whenever it exits"
-  (exec_with_caps "$BLUEZ_CAPS" "$SELF" --supervise-bluetoothd "$BLUETOOTHD") &
+  (exec_with_caps "$BLUEZ_CAPS" - "$SELF" --supervise-bluetoothd "$BLUETOOTHD") &
 else
   log "WARNING: bluetoothd was not found in the image — BLE discovery will not work"
 fi
 
 if command -v rfkill >/dev/null 2>&1; then
-  with_caps "$ADAPTER_CAPS" rfkill unblock bluetooth 2>/dev/null || true
+  with_caps "$ADAPTER_CAPS" - rfkill unblock bluetooth 2>/dev/null || true
 fi
 if command -v hciconfig >/dev/null 2>&1; then
   case "$(printf '%s' "$ADAPTER" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')" in
@@ -164,13 +219,13 @@ if command -v hciconfig >/dev/null 2>&1; then
   if [ "$ADAPTER" = auto ]; then
     for device in /sys/class/bluetooth/hci*; do
       [ -e "$device" ] || continue
-      with_caps "$BLUEZ_CAPS" hciconfig "${device##*/}" up 2>/dev/null || true
+      with_caps "$BLUEZ_CAPS" - hciconfig "${device##*/}" up 2>/dev/null || true
     done
   else
-    with_caps "$BLUEZ_CAPS" hciconfig "$ADAPTER" up 2>/dev/null || true
+    with_caps "$BLUEZ_CAPS" - hciconfig "$ADAPTER" up 2>/dev/null || true
   fi
 fi
 
-log "launching adapter without capabilities (DBUS_SYSTEM_BUS_ADDRESS=${DBUS_SYSTEM_BUS_ADDRESS}, adapter=${ADAPTER})"
+log "launching adapter without capabilities (DBUS_SYSTEM_BUS_ADDRESS=${DBUS_SYSTEM_BUS_ADDRESS}, adapter=${ADAPTER}, writes only below: ${ADAPTER_WRITES}, Landlock ${LANDLOCK})"
 # with_caps only execs (setpriv, capsh, sh, dotnet), so the adapter becomes PID 1.
-exec_with_caps "$ADAPTER_CAPS" dotnet Reeve.Adapters.Bluetooth.dll
+exec_with_caps "$ADAPTER_CAPS" "$ADAPTER_WRITES" dotnet Reeve.Adapters.Bluetooth.dll
