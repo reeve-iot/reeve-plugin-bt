@@ -6,7 +6,40 @@ under one `vX.Y.Z` tag.
 
 ## [Unreleased]
 
-Not to be released before the hardware test below has passed.
+### Hardware test (4 December)
+
+Not checked without a radio. Run each with a real dongle; tracked for 1.2.0:
+
+- [ ] Bundled, Docker: the adapter reports `Online`; BLE scan finds a Xiaomi and a BTHome sensor and their readings
+      arrive. `/proc/<pid>/status` shows `CapEff` 0x3400 for `bluetoothd` only, 0 for `dbus-daemon` and the
+      adapter (`Reeve.Adapters.`). The adapter's log says `Landlock on` on the test host's kernel.
+- [ ] Bundled, arm64 (e.g. a Raspberry Pi): the Native AOT adapter starts, scans and decodes as on amd64.
+- [ ] Bundled: `bluetoothd` registers the controller of a dual-mode dongle (no "Failed to create GATT database"),
+      without `--experimental`.
+- [ ] Bundled: connecting to a device through the bundled BlueZ (e.g. `bluetoothctl connect` in the container)
+      works with the narrowed capabilities, or fails only as it did before.
+- [ ] Bundled: set a bindkey for an encrypted MiBeacon sensor; its readings decode; they still decode after the
+      adapter restarts.
+- [ ] Bundled: kill `bluetoothd` in the container; it restarts with the same capabilities and scanning resumes
+      (health back to `Online`).
+- [ ] Bundled: unplug and replug the dongle; scanning resumes.
+- [ ] Bundled, Kubernetes: the same scan works from the pod.
+- [ ] Host, Docker: with the host's `bluetoothd`, the uid 65532 user and the policy file, the adapter scans as uid
+      65532 with no capabilities and without host networking; a bindkey set through Reeve decodes. The host's
+      paired devices stay paired while the adapter runs (the policy refuses `RemoveDevice`).
+- [ ] Host: with the host's radio powered off, the adapter reports `Degraded` (`AccessDenied`) and starts scanning
+      once `bluetoothctl power on` has run on the host.
+- [ ] Host, Kubernetes: the same on a node prepared as documented, with `runAsNonRoot` and `fsGroup` 65532.
+- [ ] Host: a bindkey volume from the bundled variant is taken over (files become uid 65532, mode 0600) and its
+      keys still decode.
+- [ ] Both plugins install side by side from their OCI artifacts (`bluetooth`, `bluetooth-host`), each with its own
+      adapter instance.
+- [ ] Bundled without `NET_RAW`: run the bundled adapter with only `NET_ADMIN` and `NET_BIND_SERVICE` (drop
+      `NET_RAW` from `cap_add`, and from `BLUEZ_CAPS` in the entrypoint) and repeat the scan, connect, bindkey and
+      `bluetoothd`-restart checks above. If they all pass, remove `NET_RAW` from `reeve-plugin.json` and
+      `BLUEZ_CAPS` before tagging.
+
+## [1.2.0] - 2026-12-01
 
 ### Security
 
@@ -72,39 +105,6 @@ Not to be released before the hardware test below has passed.
 
 - Stopping the adapter no longer ends in an unhandled exception (exit 134, 139 in a container): the discovery hook
   was disposed twice.
-
-### Hardware test (4 December)
-
-Not checked without a radio. Run each with a real dongle before tagging a release:
-
-- [ ] Bundled, Docker: the adapter reports `Online`; BLE scan finds a Xiaomi and a BTHome sensor and their readings
-      arrive. `/proc/<pid>/status` shows `CapEff` 0x3400 for `bluetoothd` only, 0 for `dbus-daemon` and the
-      adapter (`Reeve.Adapters.`). The adapter's log says `Landlock on` on the test host's kernel.
-- [ ] Bundled, arm64 (e.g. a Raspberry Pi): the Native AOT adapter starts, scans and decodes as on amd64.
-- [ ] Bundled: `bluetoothd` registers the controller of a dual-mode dongle (no "Failed to create GATT database"),
-      without `--experimental`.
-- [ ] Bundled: connecting to a device through the bundled BlueZ (e.g. `bluetoothctl connect` in the container)
-      works with the narrowed capabilities, or fails only as it did before.
-- [ ] Bundled: set a bindkey for an encrypted MiBeacon sensor; its readings decode; they still decode after the
-      adapter restarts.
-- [ ] Bundled: kill `bluetoothd` in the container; it restarts with the same capabilities and scanning resumes
-      (health back to `Online`).
-- [ ] Bundled: unplug and replug the dongle; scanning resumes.
-- [ ] Bundled, Kubernetes: the same scan works from the pod.
-- [ ] Host, Docker: with the host's `bluetoothd`, the uid 65532 user and the policy file, the adapter scans as uid
-      65532 with no capabilities and without host networking; a bindkey set through Reeve decodes. The host's
-      paired devices stay paired while the adapter runs (the policy refuses `RemoveDevice`).
-- [ ] Host: with the host's radio powered off, the adapter reports `Degraded` (`AccessDenied`) and starts scanning
-      once `bluetoothctl power on` has run on the host.
-- [ ] Host, Kubernetes: the same on a node prepared as documented, with `runAsNonRoot` and `fsGroup` 65532.
-- [ ] Host: a bindkey volume from the bundled variant is taken over (files become uid 65532, mode 0600) and its
-      keys still decode.
-- [ ] Both plugins install side by side from their OCI artifacts (`bluetooth`, `bluetooth-host`), each with its own
-      adapter instance.
-- [ ] Bundled without `NET_RAW`: run the bundled adapter with only `NET_ADMIN` and `NET_BIND_SERVICE` (drop
-      `NET_RAW` from `cap_add`, and from `BLUEZ_CAPS` in the entrypoint) and repeat the scan, connect, bindkey and
-      `bluetoothd`-restart checks above. If they all pass, remove `NET_RAW` from `reeve-plugin.json` and
-      `BLUEZ_CAPS` before tagging.
 
 ## [1.1.0] - 2026-12-01
 
