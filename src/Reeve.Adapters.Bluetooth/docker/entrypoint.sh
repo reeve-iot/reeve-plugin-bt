@@ -99,7 +99,7 @@ case "$SOURCE" in
     export DBUS_SYSTEM_BUS_ADDRESS="unix:path=${HOST_DBUS_SOCKET}"
     log "using the host's bluetoothd over ${HOST_DBUS_SOCKET}; starting neither dbus-daemon nor bluetoothd"
     log "launching adapter as uid ${START_UID} (adapter=${ADAPTER})"
-    exec setpriv --no-new-privs -- dotnet Reeve.Adapters.Bluetooth.dll
+    exec setpriv --no-new-privs -- /app/Reeve.Adapters.Bluetooth
     ;;
   bundled) ;;
   *) fail "unknown REEVE_BT_BLUEZ_SOURCE '${REEVE_BT_BLUEZ_SOURCE}'; expected 'bundled' or 'host'" ;;
@@ -172,5 +172,5 @@ if command -v hciconfig >/dev/null 2>&1; then
 fi
 
 log "launching adapter without capabilities (DBUS_SYSTEM_BUS_ADDRESS=${DBUS_SYSTEM_BUS_ADDRESS}, adapter=${ADAPTER})"
-# with_caps only execs (setpriv, capsh, sh, dotnet), so the adapter becomes PID 1.
-exec_with_caps "$ADAPTER_CAPS" dotnet Reeve.Adapters.Bluetooth.dll
+# with_caps only execs (setpriv, capsh, sh, the adapter), so the adapter becomes PID 1.
+exec_with_caps "$ADAPTER_CAPS" /app/Reeve.Adapters.Bluetooth

@@ -4,14 +4,16 @@
     <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
     <EnableAotAnalyzer>true</EnableAotAnalyzer>
     <EnableConfigurationBindingGenerator>true</EnableConfigurationBindingGenerator>
+    <PublishAot>true</PublishAot>
     <ReeveThirdPartyNotices>publish</ReeveThirdPartyNotices>
     <ReeveThirdPartyNoticesArtefact>the Reeve Bluetooth adapter image</ReeveThirdPartyNoticesArtefact>
-    <WarningsAsErrors>$(WarningsAsErrors);$(ReeveAotAnalyzerErrors)</WarningsAsErrors>
+    <WarningsAsErrors>$(WarningsAsErrors);$(ReeveAotAnalyzerErrors);IL2104;IL3053</WarningsAsErrors>
   </PropertyGroup>
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Extensions.Hosting" Version="11.0.0" />
-    <PackageReference Include="Linux.Bluetooth" Version="6.0.0-pre3" />
+    <PackageReference Include="Tmds.DBus.Protocol" Version="0.95.2" />
+    <PackageReference Include="Tmds.DBus.Generator" Version="0.95.3" PrivateAssets="all" />
   </ItemGroup>
 
   <ItemGroup>
@@ -21,6 +23,10 @@
   <ItemGroup>
     <PackageReference Include="Reeve.Adapters.Protocol" Version="$(ReeveSdkVersion)" />
     <PackageReference Include="Reeve.Discovery.Contracts" Version="$(ReeveSdkVersion)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <AdditionalFiles Include="BlueZ/bluez.xml" DBusGeneratorMode="Proxy" Namespace="Reeve.Adapters.Bluetooth.BlueZ" />
   </ItemGroup>
 
   <ItemGroup>

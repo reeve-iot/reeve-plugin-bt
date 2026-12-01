@@ -1,4 +1,5 @@
 using AwesomeAssertions;
+using Reeve.Adapters.Protocol.Session;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
 using Reeve.Adapters.Bluetooth.Discovery;
@@ -22,10 +23,24 @@ public class BleDiscoveryHookTests : IDisposable
         _hook = new BleDiscoveryHook(_adapterClient, _logger);
     }
 
-    public void Dispose()
+    public void Dispose() => _hook.Dispose();
+
+    [Fact]
+    public async Task Disposing_after_the_worker_stopped_it_does_not_throw()
     {
-        try { _hook.Dispose(); }
-        catch (ObjectDisposedException) { }
+        _hook.Dispose();
+
+        await FluentActions.Awaiting(() => _hook.DisposeAsync().AsTask()).Should().NotThrowAsync(
+            "a throw here escapes the host's DisposeAsync and aborts the adapter on every stop");
+    }
+
+    [Fact]
+    public async Task Disposing_twice_asynchronously_does_not_throw()
+    {
+        await _hook.DisposeAsync();
+
+        await FluentActions.Awaiting(() => _hook.DisposeAsync().AsTask()).Should().NotThrowAsync();
+        FluentActions.Invoking(_hook.Dispose).Should().NotThrow();
     }
 
 
@@ -152,6 +167,8 @@ public class BleDiscoveryHookTests : IDisposable
         captured.Metadata!.Should().ContainKey(EnvelopeMetadataKeys.BleRssi);
         captured.Metadata.Should().ContainKey(EnvelopeMetadataKeys.BleName);
         captured.Metadata[EnvelopeMetadataKeys.BleAddress].Should().Be("redacted-see-debug-log");
+        FluentActions.Invoking(() => SessionProtocol.CreateData(captured)).Should().NotThrow(
+            "the discovery frame must serialise without the reflection fallback Native AOT lacks");
     }
 
     [Fact]

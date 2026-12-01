@@ -16,6 +16,9 @@ HERE="$ROOT/tests/container"
 LABEL="reeve-bt-image-test=$$"
 TMP=$(mktemp -d)
 failures=0
+# The adapter is a Native AOT binary, /app/Reeve.Adapters.Bluetooth; the kernel keeps the first 15 characters of a
+# process name.
+ADAPTER_PROC=Reeve.Adapters.
 
 ok() { echo "ok   - $*"; }
 not_ok() {
@@ -194,8 +197,8 @@ check "bluetoothd answered the adapter" wait_for_log "$bundled" "call org.freede
 check "bluetoothd runs without --experimental" bash -c "! docker exec '$bundled' sh -c 'cat /proc/[0-9]*/cmdline 2>/dev/null | tr \"\\0\" \" \"' | grep -q -- --experimental"
 table=$(procs "$bundled")
 echo "$table" | sed 's/^/     /'
-check "PID 1 is the adapter" test "$(awk '$1 == 1 { print $3 }' <<<"$table")" = dotnet
-expect_procs "$table" dotnet 1 uid=0,0,0,0 inh=$NONE prm=$NONE eff=$NONE amb=$NONE nnp=1
+check "PID 1 is the adapter" test "$(awk '$1 == 1 { print $3 }' <<<"$table")" = "$ADAPTER_PROC"
+expect_procs "$table" "$ADAPTER_PROC" 1 uid=0,0,0,0 inh=$NONE prm=$NONE eff=$NONE amb=$NONE nnp=1
 expect_procs "$table" dbus-daemon 1 uid=0,0,0,0 inh=$NONE prm=$NONE eff=$NONE amb=$NONE nnp=1
 expect_procs "$table" bluetoothd 1 uid=0,0,0,0 inh=$NONE prm=$BLUEZ_MASK eff=$BLUEZ_MASK amb=$NONE nnp=1
 expect_procs "$table" reeve-bt-entryp 1 prm=$BLUEZ_MASK eff=$BLUEZ_MASK nnp=1
@@ -219,7 +222,7 @@ done
 check "the restart loop starts bluetoothd again when it exits" test -n "$restarted"
 table=$(procs "$bundled")
 expect_procs "$table" bluetoothd 1 uid=0,0,0,0 inh=$NONE prm=$BLUEZ_MASK eff=$BLUEZ_MASK amb=$NONE nnp=1
-check "the adapter keeps running across a bluetoothd restart" test "$(awk '$1 == 1 { print $3 }' <<<"$table")" = dotnet
+check "the adapter keeps running across a bluetoothd restart" test "$(awk '$1 == 1 { print $3 }' <<<"$table")" = "$ADAPTER_PROC"
 check "bluetoothd takes org.bluez again after a restart" \
   test "$(docker logs "$bundled" 2>&1 | grep -c 'owns org.bluez')" -ge 2
 
@@ -260,7 +263,7 @@ check "the host's bluetoothd answered the adapter" \
 table=$(procs "$host")
 echo "$table" | sed 's/^/     /'
 check "the adapter is the only process in the container" test "$(grep -c . <<<"$table")" = 1
-expect_procs "$table" dotnet 1 uid=65532,65532,65532,65532 gid=65532,65532,65532,65532 \
+expect_procs "$table" "$ADAPTER_PROC" 1 uid=65532,65532,65532,65532 gid=65532,65532,65532,65532 \
   inh=$NONE prm=$NONE eff=$NONE bnd=$NONE amb=$NONE nnp=1
 check "the bindkey master key belongs to uid 65532, readable by it only" \
   test "$(docker exec "$host" stat -c '%u %a' /data/bindkeys.dat.key)" = "65532 600"

@@ -26,6 +26,7 @@ public sealed class BleDiscoveryHook : IAsyncDisposable, IDisposable
     private readonly CancellationTokenSource _workerCts = new();
 
     private int _queued;
+    private int _disposed;
 
     public BleDiscoveryHook(
         IBluetoothAdapterClient adapterClient,
@@ -125,7 +126,7 @@ public sealed class BleDiscoveryHook : IAsyncDisposable, IDisposable
         var metadata = new Dictionary<string, object>
         {
             [EnvelopeMetadataKeys.BleAddress] = "redacted-see-debug-log",
-            [EnvelopeMetadataKeys.BleRssi] = adv.Rssi,
+            [EnvelopeMetadataKeys.BleRssi] = (int)adv.Rssi,
             [EnvelopeMetadataKeys.BleManufacturerData] = manufacturerDataHex,
             [EnvelopeMetadataKeys.BleServiceUuids] = serviceUuids
         };
@@ -178,6 +179,7 @@ public sealed class BleDiscoveryHook : IAsyncDisposable, IDisposable
 
     public async ValueTask DisposeAsync()
     {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
         _adapterClient.AdvertisementReceived -= OnAdvertisementReceived;
         _channel.Writer.TryComplete();
         await _workerCts.CancelAsync();
@@ -187,6 +189,7 @@ public sealed class BleDiscoveryHook : IAsyncDisposable, IDisposable
 
     public void Dispose()
     {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
         _adapterClient.AdvertisementReceived -= OnAdvertisementReceived;
         _channel.Writer.TryComplete();
         _workerCts.Cancel();
