@@ -8,18 +8,22 @@ under one `vX.Y.Z` tag.
 
 ### Security
 
-- The plugin bounds what it holds about BLE devices it hears: at most 2048 devices and 2048 adapter keys. Any
-  transmitter in radio range can claim a new address for every advertisement, and the plugin runs in the host
-  process, so the maps used to grow without limit. Unclassified devices are evicted first; classified sensors stay.
+- The plugin bounds what it holds about the BLE devices it hears to 2048 devices. That covers the device list, the
+  adapter keys and the record of which bindkeys were delivered. Any transmitter in radio range can claim a new
+  address for every advertisement, and the plugin runs in the host process, so these maps used to grow without
+  limit. When the list is full, the device heard least recently is dropped, unclassified devices first, so a sensor
+  that keeps advertising stays. A checkpoint is restored within the same bounds.
+- A bindkey set for a device whose adapter key was dropped is still delivered when the device is next heard.
 - The plugin no longer holds the adapter's hashed discovery candidates, which no bindkey action can use.
-- A device's advertised name is shown without its control and formatting characters and capped at 64 characters.
-  The **Bluetooth** view escapes it, so a name cannot render as a link, an image or a forged table row, and the
-  bindkey actions list it on one line.
-- The adapter creates its bindkey store and its master key readable by their owner only from the first byte, and
-  replaces line breaks and other control characters in advertised names before it logs them.
-- The adapter image pins its base images and the Dockerfile frontend by digest, and the workflows pin every action
-  to a commit. Renovate keeps both pins current.
-- The release workflow gives the plugin signing key only to the two steps that use it, and writes the key file
+- A device's advertised name is shown without control, formatting or other invisible characters, and is capped at
+  64 characters. The **Bluetooth** view escapes it, so a name cannot render as a link, an image or a forged table
+  row. The bindkey actions list it on one line.
+- The adapter keeps its bindkey store and master key readable by their owner only. New files are created that way
+  from the first byte, and files left by an earlier version are narrowed on start. Before logging an advertised
+  name, the adapter replaces its line breaks and other control characters.
+- Base images and the Dockerfile frontend are pinned by digest in the adapter image, and every action is pinned to
+  a commit in the workflows. Renovate keeps both pins current. Checkouts no longer keep the job token.
+- In the release workflow, only the two steps that use the plugin signing key receive it, and the key file is
   readable by its owner only.
 
 ## [1.0.1] - 2026-11-29

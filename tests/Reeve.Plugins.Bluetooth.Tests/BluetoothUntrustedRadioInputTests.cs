@@ -36,7 +36,8 @@ public sealed class BluetoothUntrustedRadioInputTests
         rows.Should().HaveCount(3, "the header, the separator and the one device: a line break in a name forges no row");
         rows[2].Should().Contain(Mac);
         rows[2].Should().NotContain("![x](", "an advertised name must not render as an image or a link");
-        rows[2].Should().Contain(@"\!\[x\]\(https://attacker.example/p.png\)");
+        rows[2].Should().NotContain("https://", "a bare URL would be autolinked");
+        rows[2].Should().Contain(@"\!\[x\]\(https\:\/\/attacker\.example\/p\.png\)");
         rows[2].Split(new[] { " | " }, StringSplitOptions.None).Should().HaveCount(3,
             "a '|' in a name is escaped and does not open a cell");
     }
@@ -97,6 +98,122 @@ public sealed class BluetoothUntrustedRadioInputTests
         _plugin.TrackedAdapterKeyCount.Should().BeLessThanOrEqualTo(BluetoothPlugin.MaxTrackedDevices);
         _plugin.DiscoveredDevices.Count.Should().BeLessThanOrEqualTo(BluetoothPlugin.MaxTrackedDevices);
         _plugin.OnlineAdapterCount().Should().Be(1);
+    }
+
+    [Fact]
+    public async Task BindkeysView_DoesNotAutolinkAnAddress()
+    {
+        await _plugin.IngestDiscoveredDeviceAsync(
+            new DiscoveredDeviceMessage(Mac, "Unknown", FriendlyName: "www.attacker.example mail@attacker.example"));
+
+        var content = await _plugin.BuildViewAsync("bindkeys", CancellationToken.None);
+
+        content!.Payload.Should().NotContain("www.attacker").And.NotContain("mail@attacker");
+    }
+
+    [Fact]
+    public async Task BindkeysView_ShowsANameMadeOnlyOfInvisibleCharactersAsUnnamed()
+    {
+        await _plugin.IngestDiscoveredDeviceAsync(new DiscoveredDeviceMessage(Mac, "Unknown", FriendlyName: "\u202E\u200B"));
+
+        var content = await _plugin.BuildViewAsync("bindkeys", CancellationToken.None);
+
+        content!.Payload.Should().Contain("_unnamed_");
+    }
+
+    [Fact]
+    public async Task ForgedSensorFlood_DoesNotEvictASensorThatKeepsAdvertising()
+    {
+        var adapterKey = new AdapterSecretEncryptor().PublicKeyHex;
+        await _plugin.IngestDiscoveredDeviceAsync(SensorDiscovery(Mac));
+
+        for (var i = 0; i < 2 * BluetoothPlugin.MaxTrackedDevices; i++)
+        {
+            await _plugin.IngestDiscoveredDeviceAsync(SensorDiscovery(RandomStaticAddress(i)));
+            if (i % 500 == 0)
+                await _plugin.IngestDeviceStateAsync(BleState.WithAdapterKey(Mac, adapterKey, ("temperature", 20.0)));
+        }
+
+        _plugin.DiscoveredDevices.Count.Should().BeLessThanOrEqualTo(BluetoothPlugin.MaxTrackedDevices);
+        _plugin.DiscoveredDevices.Should().ContainKey(Mac, "the device heard least recently is evicted, not the one still advertising");
+        _plugin.TrackedRegistryHeardCount.Should().BeLessThanOrEqualTo(2 * BluetoothPlugin.MaxTrackedDevices);
+
+        var newcomer = "D0:00:00:00:00:01";
+        await _plugin.IngestDiscoveredDeviceAsync(SensorDiscovery(newcomer));
+        _plugin.DiscoveredDevices.Should().ContainKey(newcomer, "a full registry does not lock out a new sensor");
+    }
+
+    [Fact]
+    public async Task BindkeySyncMarkers_AreBounded()
+    {
+        var sender = new FakeWorkloadCommandSender();
+        _host.With<IWorkloadCommandSender>(sender);
+        await _plugin.StartAsync(CancellationToken.None);
+        var adapterKey = new AdapterSecretEncryptor().PublicKeyHex;
+
+        for (var i = 0; i < BluetoothPlugin.MaxTrackedDevices + 500; i++)
+            await _plugin.IngestDeviceStateAsync(BleState.WithAdapterKey(RandomStaticAddress(i), adapterKey));
+
+        _plugin.TrackedBindkeySyncCount.Should().BeLessThanOrEqualTo(BluetoothPlugin.MaxTrackedDevices);
+        sender.Sent.Should().BeEmpty("no bindkey is stored for any of these devices");
+    }
+
+    [Fact]
+    public async Task ABindkeySetAfterTheDeviceWasEvicted_IsDeliveredWhenTheDeviceIsNextHeard()
+    {
+        var sender = new FakeWorkloadCommandSender();
+        _host.With<IWorkloadCommandSender>(sender);
+        await _plugin.StartAsync(CancellationToken.None);
+        var adapter = new AdapterSecretEncryptor();
+
+        await _plugin.IngestDeviceStateAsync(BleState.WithAdapterKey(Mac, adapter.PublicKeyHex, ("temperature", 20.0)));
+        for (var i = 0; i < BluetoothPlugin.MaxTrackedDevices + 10; i++)
+            await _plugin.IngestDeviceStateAsync(BleState.WithAdapterKey(RandomStaticAddress(i), adapter.PublicKeyHex));
+
+        const string bindkey = "00112233445566778899aabbccddeeff";
+        await _plugin.PersistBindkeyAsync(Mac, bindkey, CancellationToken.None);
+        (await _plugin.NotifyBindkeyUpdatedAsync(Mac, bindkey, CancellationToken.None)).Outcome
+            .Should().Be(BluetoothBindkeyDispatchOutcome.AdapterKeyUnknown, "the flood evicted the device's adapter key");
+
+        await _plugin.IngestDeviceStateAsync(BleState.WithAdapterKey(Mac, adapter.PublicKeyHex, ("temperature", 20.1)));
+
+        var (found, ciphertext) = sender.LastConfigureCiphertext(Mac);
+        found.Should().BeTrue("the action promised the key is sent when the device is next heard");
+        adapter.Decrypt(ciphertext!).Should().Be(bindkey);
+    }
+
+    [Fact]
+    public async Task RestoringAnUnboundedCheckpoint_KeepsTheBounds()
+    {
+        var adapterKey = new AdapterSecretEncryptor().PublicKeyHex;
+        var devices = new Dictionary<string, object>();
+        var adapters = new Dictionary<string, object>();
+        for (var i = 0; i < BluetoothPlugin.MaxTrackedDevices + 300; i++)
+        {
+            var mac = RandomStaticAddress(i);
+            devices[mac] = new { deviceKind = "unknown", sourceId = mac, friendlyName = mac };
+            devices[$"hash-{i}"] = new { deviceKind = "unknown", sourceId = $"hash-{i}", friendlyName = "x" };
+            adapters[mac] = new { publicKeyHex = adapterKey, lastSeenUtc = DateTimeOffset.UtcNow.AddSeconds(-i) };
+        }
+
+        var json = JsonSerializer.Serialize(new { schemaVersion = 1, adapters, devices });
+        await _plugin.RestoreCheckpointAsync(new WorkloadInstanceRef(Guid.NewGuid(), "ble-adapter"), json, CancellationToken.None);
+
+        _plugin.DiscoveredDevices.Count.Should().BeLessThanOrEqualTo(BluetoothPlugin.MaxTrackedDevices);
+        _plugin.DiscoveredDevices.Keys.Should().OnlyContain(k => BluetoothPlugin.IsBleAddress(k));
+        _plugin.TrackedAdapterKeyCount.Should().Be(BluetoothPlugin.MaxTrackedDevices);
+        _plugin.OnlineAdapterCount().Should().Be(1);
+    }
+
+    [Fact]
+    public void IsBleAddress_RejectsATrailingLineBreak() =>
+        BluetoothPlugin.IsBleAddress("AA:BB:CC:DD:EE:FF\n").Should().BeFalse();
+
+    [Fact]
+    public void Plain_CapsCombiningMarksAndDropsTagCharacters()
+    {
+        BluetoothDisplayText.Plain("a" + new string('\u0301', 5000)).Length.Should().BeLessThanOrEqualTo(BluetoothDisplayText.MaxLength);
+        BluetoothDisplayText.Plain("ok\U000E0041\U000E0042").Should().Be("ok");
     }
 
     [Theory]

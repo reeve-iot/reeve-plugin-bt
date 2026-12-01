@@ -38,7 +38,13 @@ public sealed partial class BluetoothPlugin : IInputPlugin, IInstanceActionFlowP
 
     private readonly ConcurrentDictionary<string, byte> _bindkeySyncInFlight = new(StringComparer.OrdinalIgnoreCase);
 
-    private readonly ConcurrentDictionary<(string SourceId, string AdapterKey), byte> _bindkeySynced = new();
+    // The adapter keys each device's stored bindkey has been delivered under. Held only for devices whose adapter key
+    // is held, so it is bounded with _adapterKeyBySource.
+    private readonly ConcurrentDictionary<string, string[]> _bindkeySynced = new(StringComparer.OrdinalIgnoreCase);
+
+    private readonly ConcurrentDictionary<string, long> _registryHeard = new(StringComparer.OrdinalIgnoreCase);
+
+    private long _registryClock;
 
     private IWorkloadCommandSender? _commandSender;
 
@@ -95,15 +101,14 @@ public sealed partial class BluetoothPlugin : IInputPlugin, IInstanceActionFlowP
         if (string.IsNullOrEmpty(pubKey))
             return null;
 
-        if (!MakeRoomForAdapterKey(sourceId))
-            return null;
+        MakeRoomForAdapterKey(sourceId);
 
         _adapterKeyBySource.AddOrUpdate(sourceId, new AdapterKeyEntry(pubKey, learnedAtUtc),
             (_, held) => learnedAtUtc >= held.LastSeenUtc
                 ? new AdapterKeyEntry(pubKey, learnedAtUtc)
                 : held);
 
-        if (IsBleAddress(sourceId) && MakeRoomInRegistry(sourceId, unknown: true))
+        if (IsBleAddress(sourceId) && MakeRoomInRegistry(sourceId))
             _deviceRegistry.TryAdd(sourceId, new DiscoveredUnknownDevice(sourceId, sourceId, null));
         return pubKey;
     }
@@ -130,7 +135,7 @@ public sealed partial class BluetoothPlugin : IInputPlugin, IInstanceActionFlowP
 
     private async Task SyncBindkeyAsync(string sourceId, string adapterPubKeyHex, CancellationToken ct)
     {
-        if (_commandSender is null || _bindkeySynced.ContainsKey(SyncKey(sourceId, adapterPubKeyHex)))
+        if (_commandSender is null || IsBindkeySynced(sourceId, adapterPubKeyHex))
             return;
 
         var storage = _hostServices.TryGet<IObjectStorageAccess>()?.Storage;
@@ -164,25 +169,41 @@ public sealed partial class BluetoothPlugin : IInputPlugin, IInstanceActionFlowP
         }
     }
 
-    private static (string SourceId, string AdapterKey) SyncKey(string sourceId, string adapterPubKeyHex) =>
-        (sourceId.ToUpperInvariant(), adapterPubKeyHex.ToLowerInvariant());
+    private const int MaxSyncedAdapterKeysPerDevice = 8;
+
+    private bool IsBindkeySynced(string sourceId, string adapterPubKeyHex) =>
+        _bindkeySynced.TryGetValue(sourceId, out var keys)
+        && keys.Contains(adapterPubKeyHex, StringComparer.OrdinalIgnoreCase);
 
     private void MarkBindkeySynced(string sourceId, string adapterPubKeyHex)
     {
-        var key = SyncKey(sourceId, adapterPubKeyHex);
-        if (!_bindkeySynced.TryAdd(key, 0))
+        if (IsBindkeySynced(sourceId, adapterPubKeyHex))
             return;
 
         var liveKeys = _adapterKeyBySource.Values
-            .Select(e => e.PublicKeyHex.ToLowerInvariant())
-            .Append(key.AdapterKey)
-            .ToHashSet(StringComparer.Ordinal);
-        foreach (var held in _bindkeySynced.Keys)
+            .Select(e => e.PublicKeyHex)
+            .Append(adapterPubKeyHex)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        _bindkeySynced.AddOrUpdate(sourceId, [adapterPubKeyHex],
+            (_, held) => held.Where(liveKeys.Contains)
+                .Append(adapterPubKeyHex)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .TakeLast(MaxSyncedAdapterKeysPerDevice)
+                .ToArray());
+
+        if (_bindkeySynced.Count > MaxTrackedDevices)
         {
-            if (!liveKeys.Contains(held.AdapterKey))
-                _bindkeySynced.TryRemove(held, out _);
+            foreach (var held in _bindkeySynced.Keys)
+            {
+                if (!_adapterKeyBySource.ContainsKey(held))
+                    _bindkeySynced.TryRemove(held, out _);
+            }
         }
     }
+
+    private void ForgetBindkeySynced(string sourceId, string adapterPubKeyHex) =>
+        _bindkeySynced.AddOrUpdate(sourceId, [],
+            (_, held) => held.Where(k => !string.Equals(k, adapterPubKeyHex, StringComparison.OrdinalIgnoreCase)).ToArray());
 
     private async Task<BluetoothBindkeyDispatchResult> DispatchSealedBindkeyAsync(
         string deviceId, string bindkeyHex, string adapterPubKeyHex, CancellationToken ct)
@@ -218,7 +239,7 @@ public sealed partial class BluetoothPlugin : IInputPlugin, IInstanceActionFlowP
         if (result.Applied)
             MarkBindkeySynced(deviceId, keyEntry.PublicKeyHex);
         else
-            _bindkeySynced.TryRemove(SyncKey(deviceId, keyEntry.PublicKeyHex), out _);
+            ForgetBindkeySynced(deviceId, keyEntry.PublicKeyHex);
         return result;
     }
 
@@ -326,48 +347,76 @@ public sealed partial class BluetoothPlugin : IInputPlugin, IInstanceActionFlowP
 
     internal int TrackedAdapterKeyCount => _adapterKeyBySource.Count;
 
+    internal int TrackedBindkeySyncCount => _bindkeySynced.Count;
+
+    internal int TrackedRegistryHeardCount => _registryHeard.Count;
+
     // Every BLE device in radio range reaches these maps, and a transmitter can claim a new static random address
     // for every advertisement, so the maps are bounded: unbounded, they would grow the host process without limit.
     internal const int MaxTrackedDevices = 2048;
 
-    private static readonly Regex BleAddressRegex = new("^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$", RegexOptions.Compiled);
+    private static readonly Regex BleAddressRegex = new(@"^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}\z", RegexOptions.Compiled);
 
     internal static bool IsBleAddress(string? value) => value is not null && BleAddressRegex.IsMatch(value);
 
-    private bool MakeRoomInRegistry(string sourceId, bool unknown)
+    // Marks a device as just heard and, when the registry is full and the device is new to it, evicts the device
+    // heard least recently, preferring an unclassified one. A real sensor advertises every few seconds, so it stays;
+    // a transmitter cycling through addresses only displaces its own earlier addresses.
+    private bool MakeRoomInRegistry(string sourceId)
     {
+        _registryHeard[sourceId] = Interlocked.Increment(ref _registryClock);
         if (_deviceRegistry.ContainsKey(sourceId) || _deviceRegistry.Count < MaxTrackedDevices)
             return true;
 
-        foreach (var (key, held) in _deviceRegistry)
+        KeyValuePair<string, TypedDiscoveredDevice>? oldestUnknown = null, oldest = null;
+        long oldestUnknownHeard = long.MaxValue, oldestHeard = long.MaxValue;
+        foreach (var entry in _deviceRegistry)
         {
-            if (held is DiscoveredUnknownDevice && _deviceRegistry.TryRemove(key, out _))
-                return true;
-        }
+            if (string.Equals(entry.Key, sourceId, StringComparison.OrdinalIgnoreCase))
+                continue;
 
-        if (unknown)
-            return false;
-
-        return _deviceRegistry.Count < MaxTrackedDevices;
-    }
-
-    private bool MakeRoomForAdapterKey(string sourceId)
-    {
-        if (_adapterKeyBySource.ContainsKey(sourceId) || _adapterKeyBySource.Count < MaxTrackedDevices)
-            return true;
-
-        string? oldest = null;
-        var oldestSeen = DateTimeOffset.MaxValue;
-        foreach (var (key, entry) in _adapterKeyBySource)
-        {
-            if (entry.LastSeenUtc < oldestSeen)
+            var heard = _registryHeard.TryGetValue(entry.Key, out var h) ? h : 0;
+            if (heard < oldestHeard)
             {
-                oldest = key;
-                oldestSeen = entry.LastSeenUtc;
+                oldest = entry;
+                oldestHeard = heard;
+            }
+
+            if (entry.Value is DiscoveredUnknownDevice && heard < oldestUnknownHeard)
+            {
+                oldestUnknown = entry;
+                oldestUnknownHeard = heard;
             }
         }
 
-        return oldest is not null && _adapterKeyBySource.TryRemove(oldest, out _);
+        if ((oldestUnknown ?? oldest) is { } victim && _deviceRegistry.TryRemove(victim))
+            _registryHeard.TryRemove(victim.Key, out _);
+
+        if (_registryHeard.Count > 2 * MaxTrackedDevices)
+        {
+            foreach (var key in _registryHeard.Keys)
+            {
+                if (!_deviceRegistry.ContainsKey(key)) _registryHeard.TryRemove(key, out _);
+            }
+        }
+
+        return true;
+    }
+
+    private void MakeRoomForAdapterKey(string sourceId)
+    {
+        if (_adapterKeyBySource.ContainsKey(sourceId) || _adapterKeyBySource.Count < MaxTrackedDevices)
+            return;
+
+        KeyValuePair<string, AdapterKeyEntry>? oldest = null;
+        foreach (var entry in _adapterKeyBySource)
+        {
+            if (oldest is null || entry.Value.LastSeenUtc < oldest.Value.Value.LastSeenUtc)
+                oldest = entry;
+        }
+
+        if (oldest is { } victim && _adapterKeyBySource.TryRemove(victim))
+            _bindkeySynced.TryRemove(victim.Key, out _);
     }
 
     private const string BindkeysViewId = "bindkeys";
@@ -411,7 +460,8 @@ public sealed partial class BluetoothPlugin : IInputPlugin, IInstanceActionFlowP
         {
             var hasKey = storage is not null
                 && await storage.ExistsAsync(BindkeyStorageKey(externalId), ct).ConfigureAwait(false);
-            sb.AppendLine($"| {BluetoothDisplayText.Markdown(device.FriendlyName)} | {BluetoothDisplayText.MarkdownCode(externalId)} | {(hasKey ? "✅ set" : "— not set")} |");
+            var name = BluetoothDisplayText.Markdown(device.FriendlyName) is { Length: > 0 } shown ? shown : "_unnamed_";
+            sb.AppendLine($"| {name} | {BluetoothDisplayText.MarkdownCode(externalId)} | {(hasKey ? "✅ set" : "— not set")} |");
         }
 
         return new PluginViewContent("Markdown", sb.ToString());

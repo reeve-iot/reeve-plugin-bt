@@ -31,6 +31,7 @@ public class FileBindkeyStore : IBindkeyStore
 
         if (File.Exists(keyPath))
         {
+            RestrictToOwner(keyPath);
             var raw = File.ReadAllBytes(keyPath);
             if (raw.Length == KeySize) return raw;
         }
@@ -42,6 +43,13 @@ public class FileBindkeyStore : IBindkeyStore
     }
 
     private const UnixFileMode OwnerOnly = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+
+    // A store written by an earlier version may have been created with the process umask.
+    private static void RestrictToOwner(string path)
+    {
+        if (!OperatingSystem.IsWindows() && (File.GetUnixFileMode(path) & ~OwnerOnly) != 0)
+            File.SetUnixFileMode(path, OwnerOnly);
+    }
 
     // The master key and the store are created readable by their owner alone from the first byte, rather than
     // created with the process umask and narrowed afterwards. The data is staged in a fresh file and moved into
@@ -69,6 +77,7 @@ public class FileBindkeyStore : IBindkeyStore
         {
             if (File.Exists(_filePath))
             {
+                RestrictToOwner(_filePath);
                 try
                 {
                     var json = File.ReadAllText(_filePath);

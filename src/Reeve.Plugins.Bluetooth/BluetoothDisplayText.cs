@@ -5,8 +5,9 @@ namespace Reeve.Plugins.Bluetooth;
 
 /// <summary>
 /// Makes text that arrives over the air (a BLE device's advertised name) safe to show. Any device in radio range
-/// chooses its own name, so it is untrusted: control and formatting characters (line breaks, bidirectional
-/// overrides) are dropped, the length is capped, and Markdown output escapes every punctuation character.
+/// chooses its own name, so it is untrusted: control, formatting and other invisible code points (line breaks,
+/// bidirectional overrides, tag characters) are dropped, the length is capped in code points, and Markdown output
+/// escapes every ASCII punctuation character, which also keeps GFM from autolinking a URL or an e-mail address.
 /// </summary>
 internal static class BluetoothDisplayText
 {
@@ -17,15 +18,16 @@ internal static class BluetoothDisplayText
         if (string.IsNullOrEmpty(value))
             return string.Empty;
 
-        var sb = new StringBuilder(Math.Min(value.Length, maxLength));
+        var sb = new StringBuilder(Math.Min(value.Length, maxLength * 2));
         var pendingSpace = false;
         var length = 0;
-        var e = StringInfo.GetTextElementEnumerator(value);
-        while (e.MoveNext() && length < maxLength)
+        foreach (var rune in value.EnumerateRunes())
         {
-            var element = e.GetTextElement();
-            var category = CharUnicodeInfo.GetUnicodeCategory(element, 0);
-            if (char.IsWhiteSpace(element, 0) || category is UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator)
+            if (length >= maxLength)
+                break;
+
+            var category = Rune.GetUnicodeCategory(rune);
+            if (Rune.IsWhiteSpace(rune) || category is UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator)
             {
                 pendingSpace = sb.Length > 0;
                 continue;
@@ -40,21 +42,17 @@ internal static class BluetoothDisplayText
             if (pendingSpace)
             {
                 sb.Append(' ');
-                length++;
                 pendingSpace = false;
-                if (length >= maxLength) break;
+                if (++length >= maxLength)
+                    break;
             }
 
-            sb.Append(element);
+            sb.Append(rune.ToString());
             length++;
         }
 
         return sb.ToString();
     }
-
-    // The characters that open Markdown or HTML constructs inline, or end a table cell. Escaping is also valid for
-    // any other ASCII punctuation, but these are the ones that change what a table cell renders.
-    private const string MarkdownSpecials = "\\`*_[]()<>|!~&#{}$";
 
     public static string Markdown(string? value, int maxLength = MaxLength)
     {
@@ -62,7 +60,7 @@ internal static class BluetoothDisplayText
         var sb = new StringBuilder(plain.Length * 2);
         foreach (var c in plain)
         {
-            if (MarkdownSpecials.Contains(c))
+            if (c < 0x80 && (char.IsPunctuation(c) || char.IsSymbol(c)))
                 sb.Append('\\');
             sb.Append(c);
         }

@@ -41,6 +41,22 @@ public sealed class FileBindkeyStoreTests : IDisposable
     }
 
     [Fact]
+    [UnsupportedOSPlatform("windows")]
+    public void AStoreWrittenWithTheUmask_IsNarrowedToItsOwnerOnStart()
+    {
+        NewStore().SetBindkey("A4:C1:38:12:34:56", new byte[16]);
+        var store = Path.Combine(_dir, "bindkeys.dat");
+        var key = store + ".key";
+        File.SetUnixFileMode(store, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead | UnixFileMode.OtherRead);
+        File.SetUnixFileMode(key, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead | UnixFileMode.OtherRead);
+
+        NewStore().GetBindkey("A4:C1:38:12:34:56").Should().NotBeNull();
+
+        File.GetUnixFileMode(store).Should().Be(UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        File.GetUnixFileMode(key).Should().Be(UnixFileMode.UserRead | UnixFileMode.UserWrite);
+    }
+
+    [Fact]
     public void AdvertisedNames_CannotForgeLogLines() =>
         BleDiscoveryHook.ForLog("Sensor\r\n[ERR] forged\u2028line\u202E").Should().Be("Sensor??[ERR] forged?line?");
 }
