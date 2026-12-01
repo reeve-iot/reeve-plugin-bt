@@ -330,7 +330,7 @@ public class BluetoothWorker : BackgroundService, IWorkloadSessionOwner, IWorklo
     {
         var state = new DeviceStateMessage(
             adv.Address,
-            WithAdapterPublicKey(new Dictionary<string, object>(merged.Telemetry)),
+            WithAdapterPublicKey(ProtocolValues.Normalize(merged.Telemetry)),
             SignalQuality: adv.Rssi,
             Timestamp: adv.Timestamp,
             SequenceNumber: counter

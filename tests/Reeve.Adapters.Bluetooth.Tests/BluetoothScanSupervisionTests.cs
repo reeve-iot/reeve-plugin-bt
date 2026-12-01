@@ -9,7 +9,6 @@ using Reeve.Adapters.Protocol;
 using Reeve.Adapters.Protocol.MockGateway;
 using Reeve.Adapters.Protocol.Session;
 using Reeve.Ble.Decoding;
-using Tmds.DBus;
 using Xunit;
 
 namespace Reeve.Adapters.Bluetooth.Tests;
@@ -179,9 +178,9 @@ public sealed class BluetoothScanSupervisionTests : IAsyncDisposable
     [Fact]
     public void Powering_the_adapter_off_is_a_lost_scan_and_other_property_changes_are_not()
     {
-        BlueZScanLoss.FromAdapterProperties(PropertyChanges.ForProperty("Powered", false)).Should().NotBeNull();
-        BlueZScanLoss.FromAdapterProperties(PropertyChanges.ForProperty("Powered", true)).Should().BeNull();
-        BlueZScanLoss.FromAdapterProperties(PropertyChanges.ForProperty("Discovering", false)).Should().BeNull(
+        BlueZScanLoss.FromAdapterProperties(BlePropertyChanges.ForProperty("Powered", false)).Should().NotBeNull();
+        BlueZScanLoss.FromAdapterProperties(BlePropertyChanges.ForProperty("Powered", true)).Should().BeNull();
+        BlueZScanLoss.FromAdapterProperties(BlePropertyChanges.ForProperty("Discovering", false)).Should().BeNull(
             "BlueZ restarts discovery itself while a client stays registered on a powered adapter");
     }
 

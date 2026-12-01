@@ -1,5 +1,5 @@
-using Linux.Bluetooth;
-using Tmds.DBus;
+using Reeve.Adapters.Bluetooth.BlueZ;
+using Tmds.DBus.Protocol;
 
 namespace Reeve.Adapters.Bluetooth;
 
@@ -7,50 +7,55 @@ internal interface IBleDevice : IDisposable
 {
     string Key { get; }
 
-    Task<Device1Properties> GetPropertiesAsync();
+    Task<BleDeviceProperties> GetPropertiesAsync();
 
-    Task<IDisposable> WatchPropertiesAsync(Action<PropertyChanges> handler);
+    Task<IDisposable> WatchPropertiesAsync(Action<BlePropertyChanges> handler);
 
     Task<bool> TryRemoveAsync();
 }
 
 internal sealed class BlueZDeviceAdapter : IBleDevice
 {
-    private readonly Device _device;
-    private readonly Adapter _adapter;
+    private readonly Device1 _device;
+    private readonly Adapter1 _adapter;
 
-    public BlueZDeviceAdapter(Device device, Adapter adapter)
+    public BlueZDeviceAdapter(Device1 device, Adapter1 adapter)
     {
         _device = device;
         _adapter = adapter;
     }
 
-    public string Key => _device.ObjectPath.ToString();
+    public string Key => _device.Path.ToString();
 
-    public Task<Device1Properties> GetPropertiesAsync() => _device.GetAllAsync();
+    public async Task<BleDeviceProperties> GetPropertiesAsync() =>
+        BlueZConvert.ToDeviceProperties(await _device.GetNullablePropertiesAsync().ConfigureAwait(false));
 
-    public Task<IDisposable> WatchPropertiesAsync(Action<PropertyChanges> handler) => _device.WatchPropertiesAsync(handler);
+    public async Task<IDisposable> WatchPropertiesAsync(Action<BlePropertyChanges> handler) =>
+        await _device.WatchPropertiesChangedAsync(
+            changes => handler(BlueZConvert.ToChanges(changes)), emitOnCapturedContext: false).ConfigureAwait(false);
 
     public async Task<bool> TryRemoveAsync()
     {
         try
         {
-            var props = await _device.GetAllAsync().ConfigureAwait(false);
-            if (props.Paired || props.Trusted || props.Connected)
+            var props = await _device.GetNullablePropertiesAsync().ConfigureAwait(false);
+            if (props.Paired == true || props.Trusted == true || props.Connected == true)
             {
                 return false;
             }
 
-            await _adapter.RemoveDeviceAsync(_device.ObjectPath).ConfigureAwait(false);
+            await _adapter.RemoveDeviceAsync(_device.Path).ConfigureAwait(false);
             return true;
         }
-        catch (DBusException ex) when (ex.ErrorName is "org.freedesktop.DBus.Error.UnknownObject"
-                                           or "org.freedesktop.DBus.Error.UnknownMethod"
-                                           or "org.bluez.Error.DoesNotExist")
+        catch (DBusErrorReplyException ex) when (ex.ErrorName is "org.freedesktop.DBus.Error.UnknownObject"
+                                                     or "org.freedesktop.DBus.Error.UnknownMethod"
+                                                     or "org.bluez.Error.DoesNotExist")
         {
             return true;
         }
     }
 
-    public void Dispose() => _device.Dispose();
+    public void Dispose()
+    {
+    }
 }

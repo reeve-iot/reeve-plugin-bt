@@ -24,7 +24,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ReeveThirdPartyPackageLicence Include="Tmds.DBus" License="MIT" LicenseFile="$(MSBuildThisFileDirectory)licenses/Tmds.DBus.txt" />
+    <ReeveThirdPartyPackageLicence Include="Tmds.DBus.Protocol" License="MIT" LicenseFile="$(MSBuildThisFileDirectory)licenses/Tmds.DBus.txt" />
   </ItemGroup>
 
   <Target Name="ReevePublishThirdPartyNotices"
