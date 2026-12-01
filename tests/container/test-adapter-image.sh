@@ -43,7 +43,11 @@ trap cleanup EXIT
 
 if [ -z "$PROBE" ]; then
   PROBE="reeve-bt-image-test-probe:$$"
-  docker build -q -t "$PROBE" --build-arg IMAGE="$IMAGE" -f "$HERE/Dockerfile.probe" "$HERE" >/dev/null
+  if ! docker build --progress=plain -t "$PROBE" --build-arg IMAGE="$IMAGE" -f "$HERE/Dockerfile.probe" "$HERE" \
+    >"$TMP/probe-build.log" 2>&1; then
+    cat "$TMP/probe-build.log"
+    exit 1
+  fi
 fi
 
 # --- What Reeve's providers render for each variant (cap_drop ALL, cap_add the manifest's, no-new-privileges). ---
