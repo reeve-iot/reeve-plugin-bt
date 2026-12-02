@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 
-FROM mcr.microsoft.com/dotnet/sdk:11.0@sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599 AS dotnet-build
+FROM mcr.microsoft.com/dotnet/sdk:11.0@sha256:df45bb838cf806ad4436aac1bf2246187824dd6b87c7c6d08b35238a33a57112 AS dotnet-build
 
 # Native AOT links the adapter with clang (the AOT runtime pack brings its own static zlib). The build runs on a
 # runner of the target architecture (see the release workflow), so no cross toolchain is needed.
@@ -27,7 +27,7 @@ RUN case "$TARGETARCH" in \
       -o /app/publish \
     && rm -f /app/publish/*.dbg
 
-FROM mcr.microsoft.com/dotnet/runtime-deps:11.0@sha256:b392cb6e185b0c02cd8066b8b3b2e78d58f7cc15ba5d52ea3e2bfe8f3c0060f9 AS final
+FROM mcr.microsoft.com/dotnet/runtime-deps:11.0@sha256:bb627767cb43e5a2112d5d1076e459a70e91aa6ac2ec3150d5fd3d842343bfeb AS final
 
 LABEL org.opencontainers.image.licenses="MIT"
 
