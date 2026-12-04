@@ -1,0 +1,49 @@
+# AppArmor profile for the Bluetooth adapter of the host BlueZ variant.
+# The rules of the container runtime's default profile, plus D-Bus on the system bus:
+# the calls a client makes to the bus itself, calls to org.bluez, and receiving replies and signals.
+# Load it on every node that may run the adapter, then set the instance parameter
+# security.appArmorProfile to reeve-bluetooth-host. See docs/operations/README.md#host-bluez.
+
+#include <tunables/global>
+
+profile reeve-bluetooth-host flags=(attach_disconnected,mediate_deleted) {
+  #include <abstractions/base>
+
+  network,
+  deny network alg,
+  deny network vsock,
+  capability,
+  file,
+  umount,
+  signal (receive) peer=unconfined,
+  signal (receive) peer=runc,
+  signal (receive) peer=crun,
+  signal (send,receive) peer=reeve-bluetooth-host,
+  signal (send,receive) peer=reeve-bluetooth-host//&unconfined,
+
+  deny @{PROC}/* w,
+  deny @{PROC}/{[^1-9/],[^1-9/][^0-9/],[^1-9s/][^0-9y/][^0-9s/],[^1-9/][^0-9/][^0-9/][^0-9/]*}/** w,
+  deny @{PROC}/sys/[^k]** w,
+  deny @{PROC}/sys/kernel/{?,??,[^s][^h][^m]**} w,
+  deny @{PROC}/sysrq-trigger rwklx,
+  deny @{PROC}/kcore rwklx,
+
+  deny mount,
+
+  deny /sys/[^f]*/** wklx,
+  deny /sys/f[^s]*/** wklx,
+  deny /sys/fs/[^c]*/** wklx,
+  deny /sys/fs/c[^g]*/** wklx,
+  deny /sys/fs/cg[^r]*/** wklx,
+  deny /sys/firmware/** rwklx,
+  deny /sys/devices/virtual/powercap/** rwklx,
+  deny /sys/kernel/security/** rwklx,
+
+  ptrace (trace,tracedby,read,readby) peer=reeve-bluetooth-host,
+  ptrace (trace,tracedby,read,readby) peer=reeve-bluetooth-host//&unconfined,
+
+  dbus send bus=system path=/org/freedesktop/DBus interface=org.freedesktop.DBus
+       member={Hello,AddMatch,RemoveMatch,GetNameOwner,NameHasOwner,ListNames} peer=(name=org.freedesktop.DBus),
+  dbus send bus=system peer=(name=org.bluez),
+  dbus receive bus=system,
+}
