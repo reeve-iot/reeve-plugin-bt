@@ -5,6 +5,7 @@ using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Adapters.Protocol;
 using Reeve.Adapters.Protocol.Session;
+using Reeve.Adapters.Bluetooth.Discovery;
 using Reeve.Adapters.Protocol.MockGateway;
 using Xunit;
 using Reeve.Ble.Decoding;
@@ -19,7 +20,7 @@ public sealed class BluetoothSessionAdapterTests : IAsyncDisposable
     private readonly AdapterSecretEncryptor _encryptor = new();
     private readonly InMemoryBindkeyStore _bindkeys = new();
 
-    private BluetoothWorker CreateWorker(MockWorkloadGateway gateway, IBleDecoder[]? decoders = null)
+    private BluetoothWorker CreateWorker(MockWorkloadGateway gateway, IBleDecoder[]? decoders = null, BleDiscoveryHook? hook = null)
     {
         var options = Options.Create(new BluetoothAdapterOptions
         {
@@ -41,7 +42,7 @@ public sealed class BluetoothSessionAdapterTests : IAsyncDisposable
             _bindkeys,
             _encryptor,
             transportFactory: gateway,
-            bleDiscoveryHook: null);
+            bleDiscoveryHook: hook);
         return _worker;
     }
 
@@ -110,6 +111,33 @@ public sealed class BluetoothSessionAdapterTests : IAsyncDisposable
         var snapshot = await worker.BuildSnapshotAsync(CancellationToken.None);
         snapshot.Devices.Select(d => d.ExternalId).Should().Equal("AA:BB:CC:DD:EE:20");
         snapshot.States.Select(s => s.ExternalId).Should().Equal("AA:BB:CC:DD:EE:20");
+    }
+
+    [Fact]
+    public async Task A_candidate_first_heard_before_the_handshake_is_announced_once_the_session_is_up()
+    {
+        var helloAck = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var gateway = new MockWorkloadGateway(new MockGatewayOptions { HoldHelloAck = ct => helloAck.Task.WaitAsync(ct) });
+        await using var hook = new BleDiscoveryHook(_adapterClient, NullLogger<BleDiscoveryHook>.Instance);
+        var worker = CreateWorker(gateway, hook: hook);
+        var candidate = new BluetoothAdvertisement("C0:FF:EE:00:00:01", "Printer", -60,
+            new Dictionary<ushort, byte[]>(), new Dictionary<string, byte[]>(), DateTimeOffset.UtcNow);
+        var candidateId = BleDiscoveryHook.ComputeIdentifierHash(candidate.Address);
+
+        await worker.StartAsync(CancellationToken.None);
+        await AsyncWait.UntilAsync(() => gateway.Recorder.AcceptedHellos.Count == 1, "the gateway holds the HELLO_ACK");
+        _adapterClient.RaiseAdvertisement(candidate);
+        await hook.FlushPendingAsync();
+        helloAck.SetResult();
+        await AsyncWait.UntilAsync(() => gateway.Recorder.Snapshots().Count == 1, "the session sends its snapshot");
+
+        _adapterClient.RaiseAdvertisement(candidate);
+
+        await AsyncWait.UntilAsync(
+            () => gateway.Recorder.FramesOfType(SessionFrameType.Data)
+                         .Select(f => SessionProtocol.TryReadPayload<DiscoveredDeviceMessage>(f.Envelope).Payload)
+                         .Any(d => d?.ExternalId == candidateId),
+            "a candidate published before the session was up never reached the gateway, so it must be announced again");
     }
 
     [Fact]

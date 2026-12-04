@@ -166,6 +166,18 @@ Prepare every node that may run the adapter (with Kubernetes, every node the `no
    The reply lists `/org/bluez/hci0`. A refused connection means the user from step 2 is missing; `AccessDenied`
    means the host's own policy is stricter than BlueZ's and the file is not installed or the bus was not reloaded.
 
+5. Check the same from a container, which runs under the container runtime's default AppArmor profile:
+
+   ```bash
+   docker run --rm --user 65532:65532 -v /run/dbus:/var/run/dbus:ro --entrypoint dbus-send \
+     ghcr.io/reeve-iot/reeve-plugin-bt/bluetooth-adapter --system --print-reply --dest=org.bluez / \
+     org.freedesktop.DBus.ObjectManager.GetManagedObjects
+   ```
+
+   `Sender is not authorized to send message` here, after step 4 succeeded, means the host's bus enforces AppArmor
+   D-Bus mediation, which the default profile does not pass. The host BlueZ variant cannot run on that host; use
+   the bundled variant (see the [FAQ](../faq.md#the-host-bluez-variant-cannot-reach-orgbluez)).
+
 The system bus socket must be `system_bus_socket` in the directory the `dbusHostPath` parameter names, by default
 `/var/run/dbus` (a link to `/run/dbus` on most distributions). Reeve mounts that directory read-only into the
 container.
