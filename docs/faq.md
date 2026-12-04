@@ -70,18 +70,14 @@ The adapter's log shows `AccessDenied`, a refused or reset D-Bus connection, or 
   know. Create one (see [Host BlueZ](operations/README.md#host-bluez)). With Kubernetes user namespaces
   (`security.userNamespace`) the bus sees another uid; turn them off for the adapter.
 - `ServiceUnknown`: `bluetoothd` is not running on the host. Start it (`systemctl enable --now bluetooth`).
-- `Connection closed by peer` on the first call, while uid 65532 exists: the host's bus enforces AppArmor D-Bus
-  mediation (Ubuntu does by default), and the container runs under a profile that grants no D-Bus access. The
-  host's audit log shows `apparmor="DENIED" operation="dbus_method_call"` with `member="Hello"` and that profile's
-  label. Load the adapter's profile, `reeve-dbus-v1-org.bluez`, on the node (see
-  [Host BlueZ](operations/README.md#host-bluez)). If the label is `docker-default` or containerd's default, the
-  instance has `security.hostDbusAppArmor` set to `false`, or the Reeve that deploys it is older than
-  Reeve.Workloads 1.5.0 and cannot run the host BlueZ variant on such a host: turn the parameter on, or use the
-  bundled variant.
-- The container does not start, or the pod stays in `CreateContainerError`, and the error says AppArmor could not
-  apply `reeve-dbus-v1-org.bluez`: the node has not loaded the profile. Load it (see
-  [Host BlueZ](operations/README.md#host-bluez)). On a Kubernetes node without AppArmor the kubelet refuses any pod
-  that names a profile; set `security.hostDbusAppArmor` to `false` for the instance.
+- `Connection closed by peer` on the first call, while uid 65532 exists: the host's bus mediates D-Bus with
+  AppArmor (Ubuntu's does by default), and the container's AppArmor profile allows no D-Bus. The host's audit log
+  shows `apparmor="DENIED" operation="dbus_method_call"` with `member="Hello"`. Load
+  `deploy/host-bluez/reeve-bluetooth-host.apparmor` and set the instance parameter `security.appArmorProfile` to
+  `reeve-bluetooth-host` (see [Host BlueZ](operations/README.md#host-bluez), step 6).
+- The adapter does not start after setting `security.appArmorProfile`: Docker refuses the container, or the pod
+  stays in `CreateContainerError`, saying AppArmor could not apply the profile. The node has not loaded it, or has
+  no AppArmor. Load it there, or clear the parameter on a host whose bus does not mediate D-Bus.
 
 ### The adapter reports Degraded
 
