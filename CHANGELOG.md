@@ -4,6 +4,20 @@ All notable changes to this project are recorded here, following
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The plugin and the adapter image are released together
 under one `vX.Y.Z` tag.
 
+## [Unreleased]
+
+### Fixed
+
+- A device first heard while the adapter had no gateway session, such as one BlueZ already knew when the adapter
+  started, is offered as a discovery candidate once the session is up. Before, the candidate was sent before the
+  handshake, never reached Reeve, and was not offered again until the adapter restarted.
+
+### Documentation
+
+- The host BlueZ variant cannot run on a host whose D-Bus enforces AppArmor mediation, as Ubuntu's does: the
+  container's default AppArmor profile grants no D-Bus access. The operations guide adds a check for it and the
+  FAQ names the symptom.
+
 ## [1.2.0] - 2026-12-01
 
 ### Security

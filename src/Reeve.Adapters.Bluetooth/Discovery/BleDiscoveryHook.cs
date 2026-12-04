@@ -53,6 +53,14 @@ public sealed class BleDiscoveryHook : IAsyncDisposable, IDisposable
         _publish = publish;
     }
 
+    public void ForgetAnnounced()
+    {
+        lock (_seenLock)
+        {
+            _seen.Clear();
+        }
+    }
+
     public async Task FlushPendingAsync(CancellationToken ct = default)
     {
         using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);

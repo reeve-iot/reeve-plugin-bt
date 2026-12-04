@@ -70,6 +70,11 @@ The adapter's log shows `AccessDenied`, a refused or reset D-Bus connection, or 
   know. Create one (see [Host BlueZ](operations/README.md#host-bluez)). With Kubernetes user namespaces
   (`security.userNamespace`) the bus sees another uid; turn them off for the adapter.
 - `ServiceUnknown`: `bluetoothd` is not running on the host. Start it (`systemctl enable --now bluetooth`).
+- `Connection closed by peer` on the first call, while uid 65532 exists: the host's bus enforces AppArmor D-Bus
+  mediation (Ubuntu does by default), and the container runs under the runtime's default AppArmor profile
+  (`docker-default`, or containerd's on Kubernetes), which grants no D-Bus access. The host's audit log shows
+  `apparmor="DENIED" operation="dbus_method_call"` with `member="Hello"` and that profile's label. Reeve keeps a
+  workload under the default profile, so the host BlueZ variant cannot run on such a host: use the bundled variant.
 
 ### The adapter reports Degraded
 

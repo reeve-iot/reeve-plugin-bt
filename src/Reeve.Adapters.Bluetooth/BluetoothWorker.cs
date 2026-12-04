@@ -420,6 +420,7 @@ public class BluetoothWorker : BackgroundService, IWorkloadSessionOwner, IWorklo
     public void OnSnapshotSent(SnapshotPayload snapshot)
     {
         _logger.LogInformation("Pushed snapshot: {Devices} device(s), {States} state(s).", snapshot.Devices.Count, snapshot.States.Count);
+        _bleDiscoveryHook?.ForgetAnnounced();
         if (_client is { } client) PublishRadioHealth(client);
     }
 
