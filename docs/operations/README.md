@@ -166,28 +166,55 @@ Prepare every node that may run the adapter (with Kubernetes, every node the `no
    The reply lists `/org/bluez/hci0`. A refused connection means the user from step 2 is missing; `AccessDenied`
    means the host's own policy is stricter than BlueZ's and the file is not installed or the bus was not reloaded.
 
-5. Check the same from a container, which runs under the container runtime's default AppArmor profile:
+5. If the host's bus enforces AppArmor D-Bus mediation (Ubuntu's does by default), load the adapter's AppArmor
+   profile. The container runtime's default profile (`docker-default`, or containerd's on Kubernetes) grants no
+   D-Bus access, so Reeve runs the adapter under its own profile, `reeve-dbus-v1-org.bluez`, instead. That profile
+   keeps the default profile's rules and adds only D-Bus: connecting to the system bus, calling `org.bluez`, and
+   receiving replies and signals. Reeve does not load it on the node: the install preflight names it, and the instance's
+   `apparmor` artifact holds its text. Save that as `reeve-dbus-v1-org.bluez` and load it as root:
 
    ```bash
-   docker run --rm --user 65532:65532 -v /run/dbus:/var/run/dbus:ro --entrypoint dbus-send \
+   sudo install -m 0644 reeve-dbus-v1-org.bluez /etc/apparmor.d/reeve-dbus-v1-org.bluez
+   sudo apparmor_parser -r -W /etc/apparmor.d/reeve-dbus-v1-org.bluez
+   sudo aa-status | grep reeve-dbus-v1-org.bluez
+   ```
+
+   A container that names a profile the node has not loaded does not start: Docker refuses to start it, and the pod
+   stays in `CreateContainerError`, both saying that AppArmor could not apply the profile. This needs a Reeve built
+   on Reeve.Workloads 1.5.0 or later; an older one runs the adapter under the default profile, and the host BlueZ
+   variant cannot run on such a host.
+
+   A Kubernetes node without AppArmor (Raspberry Pi OS, for example) refuses any pod that names a profile. Set the
+   instance's `security.hostDbusAppArmor` parameter to `false` there; the adapter then runs under the runtime's
+   default profile, which is enough on a host whose bus does not mediate. Docker ignores the profile on a host
+   without AppArmor, so the parameter can stay on.
+
+6. Check the same from a container under that profile:
+
+   ```bash
+   docker run --rm --user 65532:65532 --security-opt apparmor=reeve-dbus-v1-org.bluez \
+     -v /run/dbus:/var/run/dbus:ro --entrypoint dbus-send \
      ghcr.io/reeve-iot/reeve-plugin-bt/bluetooth-adapter --system --print-reply --dest=org.bluez / \
      org.freedesktop.DBus.ObjectManager.GetManagedObjects
    ```
 
-   `Sender is not authorized to send message` here, after step 4 succeeded, means the host's bus enforces AppArmor
-   D-Bus mediation, which the default profile does not pass. The host BlueZ variant cannot run on that host; use
-   the bundled variant (see the [FAQ](../faq.md#the-host-bluez-variant-cannot-reach-orgbluez)).
+   On a host without AppArmor leave out `--security-opt`. If Docker refuses to start the container, the profile from
+   step 5 is not loaded. `Sender is not authorized to send message` after step 4 succeeded means the bus refuses
+   the profile's label: check that the file loaded is the one from the instance's `apparmor` artifact (see the
+   [FAQ](../faq.md#the-host-bluez-variant-cannot-reach-orgbluez)).
 
 The system bus socket must be `system_bus_socket` in the directory the `dbusHostPath` parameter names, by default
 `/var/run/dbus` (a link to `/run/dbus` on most distributions). Reeve mounts that directory read-only into the
 container.
 
-With Docker, nothing else is needed: Reeve starts the container as `65532:65532` with every capability dropped,
-`no-new-privileges`, the volume handed to group 65532 and the bus directory mounted read-only. To hand the volume
+With Docker, Reeve starts the container as `65532:65532` with every capability dropped, `no-new-privileges`, the
+volume handed to group 65532, the bus directory mounted read-only and the AppArmor profile
+`reeve-dbus-v1-org.bluez`. To hand the volume
 to the group, Reeve's Docker provider runs a short-lived helper from `docker.io/library/busybox` (pinned by
 digest), so a node that pulls through a mirror needs that image mirrored too. With Kubernetes,
 the pod runs with `runAsNonRoot` (the image's user is 65532), `allowPrivilegeEscalation: false`, every
-capability dropped, `fsGroup: 65532` and a read-only `hostPath` volume for the bus directory. Do not enable user
+capability dropped, `fsGroup: 65532`, a read-only `hostPath` volume for the bus directory and the container's
+`appArmorProfile` set to the node profile `reeve-dbus-v1-org.bluez` (Kubernetes 1.30 or later). Do not enable user
 namespaces for the adapter (`security.userNamespace`): the host's bus would then see another uid.
 
 `bluetoothd` belongs to the host now. Keep the bundled variant off that radio, and let the host power the radio
