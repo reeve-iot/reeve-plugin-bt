@@ -4,6 +4,14 @@ All notable changes to this project are recorded here, following
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The plugin and the adapter image are released together
 under one `vX.Y.Z` tag.
 
+## [1.2.2] - 2026-12-05
+
+### Changed
+
+- Both plugins are packed with Reeve.PluginDev 1.3.0-alpha.1, so each packed manifest carries the `declared` section
+  the Reeve 1.3.0 platform requires to register a native plugin. The plugins' behaviour is unchanged.
+- CI and the Release workflow refuse a packed manifest without the `declared` section.
+
 ## [1.2.1] - 2026-12-04
 
 ### Fixed
