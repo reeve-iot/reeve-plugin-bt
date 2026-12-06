@@ -8,7 +8,7 @@ under one `vX.Y.Z` tag.
 
 ### Changed
 
-- Both plugins are packed with Reeve.PluginDev 1.3.0-alpha.1, so each packed manifest carries the `declared` section
+- Both plugins are packed with Reeve.PluginDev 1.3.0, so each packed manifest carries the `declared` section
   the Reeve 1.3.0 platform requires to register a native plugin. The plugins' behaviour is unchanged.
 - CI and the Release workflow refuse a packed manifest without the `declared` section.
 
