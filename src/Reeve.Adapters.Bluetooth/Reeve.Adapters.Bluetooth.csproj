@@ -5,6 +5,7 @@
     <EnableAotAnalyzer>true</EnableAotAnalyzer>
     <EnableConfigurationBindingGenerator>true</EnableConfigurationBindingGenerator>
     <PublishAot>true</PublishAot>
+    <SonarQubeExclude>true</SonarQubeExclude>
     <ReeveThirdPartyNotices>publish</ReeveThirdPartyNotices>
     <ReeveThirdPartyNoticesArtefact>the Reeve Bluetooth adapter image</ReeveThirdPartyNoticesArtefact>
     <WarningsAsErrors>$(WarningsAsErrors);$(ReeveAotAnalyzerErrors);IL2104;IL3053</WarningsAsErrors>

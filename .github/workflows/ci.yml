@@ -57,7 +57,7 @@ jobs:
           /d:sonar.coverage.exclusions="tests/**"
           /d:sonar.cs.opencover.reportsPaths="**/TestResults/**/coverage.opencover.xml"
       - run: dotnet build ReevePluginBt.slnx -c Release
-      - run: dotnet test ReevePluginBt.slnx -c Release --no-build --verbosity minimal --collect "XPlat Code Coverage;Format=opencover"
+      - run: dotnet test ReevePluginBt.slnx -c Release --no-build --verbosity minimal ${{ matrix.arch == 'amd64' && '--collect "XPlat Code Coverage;Format=opencover"' || '' }}
       - if: ${{ success() && env.SONAR_TOKEN != '' && github.ref_type != 'tag' && matrix.arch == 'amd64' }}
         run: dotnet sonarscanner end /d:sonar.token="$SONAR_TOKEN"
       - name: Test the OS notices script
