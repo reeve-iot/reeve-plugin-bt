@@ -173,15 +173,15 @@ FS_GROUP_HELPER='gid="$1"; shift
 for t in find chgrp chmod; do command -v "$t" >/dev/null 2>&1 || exit 127; done
 rc=0
 for d in "$@"; do
-  if [[ -z "$(find "$d" -maxdepth 0 -group "$gid" -perm -2070 2>/dev/null)" ]]; then
+  if [ -z "$(find "$d" -maxdepth 0 -group "$gid" -perm -2070 2>/dev/null)" ]; then
     ok=1
     find "$d" -mindepth 1 -xdev ! -group "$gid" -exec chgrp -h "$gid" {} + || ok=0
     find "$d" -mindepth 1 -xdev -type d ! -perm -2070 -exec chmod g+rwxs {} + || ok=0
     find "$d" -mindepth 1 -xdev ! -type d ! -type l ! -perm -060 -exec chmod g+rw {} + || ok=0
-    if [[ "$ok" = 1 ]]; then
+    if [ "$ok" = 1 ]; then
       chgrp "$gid" "$d" && chmod g+rwxs "$d" || ok=0
     fi
-    [[ "$ok" = 1 ]] || rc=1
+    [ "$ok" = 1 ] || rc=1
   fi
 done
 exit $rc'
