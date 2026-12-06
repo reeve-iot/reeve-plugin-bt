@@ -34,7 +34,7 @@ public sealed class BluetoothBindkeyPersistenceTests
 
         var expectedKey = $"bindkey/{deviceId.Replace(':', '_')}";
         _host.ObjectStorageFake.Keys.Should().Contain(expectedKey,
-            "bindkey must be stored under a pattern-valid bindkey/{normalized-deviceId}");
+            "bindkey must be stored under a pattern-valid bindkey/{{normalized-deviceId}}");
 
         _host.ObjectStorageFake.GetSensitiveFlag(expectedKey).Should().BeTrue(
             "bindkeys are crypto material; sensitive=true is required");
@@ -144,13 +144,15 @@ internal sealed class NullBluetoothIssueRegistry : Reeve.PluginAbstractions.Repa
     public Task ClearIssueAsync(string code, CancellationToken cancellationToken = default) => Task.CompletedTask;
 }
 
-internal sealed class FakeBluetoothObjectStorage : IObjectStorage
+internal sealed partial class FakeBluetoothObjectStorage : IObjectStorage
 {
     private sealed record Entry(byte[] Data, bool Sensitive, DateTimeOffset CreatedUtc, DateTimeOffset UpdatedUtc);
     private readonly ConcurrentDictionary<string, Entry> _store = new(StringComparer.Ordinal);
 
-    private static readonly System.Text.RegularExpressions.Regex KeyPattern =
-        new("^[A-Za-z0-9._/\\-]+$", System.Text.RegularExpressions.RegexOptions.Compiled);
+    [System.Text.RegularExpressions.GeneratedRegex("^[A-Za-z0-9._/\\-]+$", System.Text.RegularExpressions.RegexOptions.None, matchTimeoutMilliseconds: 1000)]
+    private static partial System.Text.RegularExpressions.Regex KeyPatternRegex();
+
+    private static readonly System.Text.RegularExpressions.Regex KeyPattern = KeyPatternRegex();
 
     private static void ValidateKey(string key)
     {

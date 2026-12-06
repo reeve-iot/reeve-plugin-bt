@@ -328,10 +328,11 @@ public sealed partial class BluetoothPlugin : IInputPlugin, IInstanceActionFlowP
                 "Ready; no BLE adapter has reported over the session yet.", now);
     }
 
-    private static readonly Regex StorageSegmentRegex = new("[^A-Za-z0-9._-]", RegexOptions.Compiled);
+    [GeneratedRegex("[^A-Za-z0-9._-]", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex StorageSegmentRegex();
 
     private static string StorageSegment(string deviceId) =>
-        StorageSegmentRegex.Replace(deviceId ?? string.Empty, "_");
+        StorageSegmentRegex().Replace(deviceId ?? string.Empty, "_");
 
     private static string BindkeyStorageKey(string deviceId) => $"bindkey/{StorageSegment(deviceId)}";
 
@@ -364,9 +365,10 @@ public sealed partial class BluetoothPlugin : IInputPlugin, IInstanceActionFlowP
     // for every advertisement, so the maps are bounded: unbounded, they would grow the host process without limit.
     internal const int MaxTrackedDevices = 2048;
 
-    private static readonly Regex BleAddressRegex = new(@"^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}\z", RegexOptions.Compiled);
+    [GeneratedRegex(@"^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}\z", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex BleAddressRegex();
 
-    internal static bool IsBleAddress(string? value) => value is not null && BleAddressRegex.IsMatch(value);
+    internal static bool IsBleAddress(string? value) => value is not null && BleAddressRegex().IsMatch(value);
 
     // Marks a device as just heard and, when the registry is full and the device is new to it, evicts the devices
     // heard least recently until there is room. A real sensor advertises every few seconds, so it stays; a

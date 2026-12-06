@@ -23,7 +23,11 @@ public class BleDiscoveryHookTests : IDisposable
         _hook = new BleDiscoveryHook(_adapterClient, _logger);
     }
 
-    public void Dispose() => _hook.Dispose();
+    public void Dispose()
+    {
+        _hook.Dispose();
+        GC.SuppressFinalize(this);
+    }
 
     [Fact]
     public async Task Disposing_after_the_worker_stopped_it_does_not_throw()

@@ -34,14 +34,14 @@ check() { # description, command...
 cleanup() {
   local ids
   ids=$(docker ps -aq --filter "label=$LABEL")
-  [ -z "$ids" ] || docker rm -f $ids >/dev/null 2>&1 || true
+  [[ -z "$ids" ]] || docker rm -f $ids >/dev/null 2>&1 || true
   ids=$(docker volume ls -q --filter "label=$LABEL")
-  [ -z "$ids" ] || docker volume rm $ids >/dev/null 2>&1 || true
+  [[ -z "$ids" ]] || docker volume rm $ids >/dev/null 2>&1 || true
   rm -rf "$TMP"
 }
 trap cleanup EXIT
 
-if [ -z "$PROBE" ]; then
+if [[ -z "$PROBE" ]]; then
   PROBE="reeve-bt-image-test-probe:$$"
   if ! docker build --progress=plain -t "$PROBE" --build-arg IMAGE="$IMAGE" -f "$HERE/Dockerfile.probe" "$HERE" \
     >"$TMP/probe-build.log" 2>&1; then
@@ -78,7 +78,7 @@ wait_for_log() { # container, pattern, seconds
   local i
   for ((i = 0; i < $3 * 2; i++)); do
     if docker logs "$1" 2>&1 | grep -- "$2" >/dev/null; then return 0; fi
-    if [ "$(docker inspect -f '{{.State.Running}}' "$1")" != true ]; then break; fi
+    if [[ "$(docker inspect -f '{{.State.Running}}' "$1")" != true ]]; then break; fi
     sleep 0.5
   done
   docker logs "$1" 2>&1 | grep -- "$2" >/dev/null
@@ -113,7 +113,7 @@ expect_procs() {
   rows=$(awk -v n="$name" '$3 == n' <<<"$table")
   local found
   found=$(grep -c . <<<"$rows" || true)
-  if [ "$found" != "$count" ]; then
+  if [[ "$found" != "$count" ]]; then
     not_ok "$count $name process(es), found $found"
     return
   fi
@@ -126,25 +126,25 @@ expect_procs() {
       amb) col=11 ;; nnp) col=12 ;; *) echo "unknown field $field" >&2; return 1 ;;
     esac
     while read -r got; do
-      if [ "$got" != "$want" ]; then
+      if [[ "$got" != "$want" ]]; then
         not_ok "$name: $field is $got, expected $want"
         all=
       fi
     done < <(awk -v c="$col" '{ print $c }' <<<"$rows")
   done
-  [ -z "$all" ] || ok "$count $name process(es) with $*"
+  [[ -z "$all" ]] || ok "$count $name process(es) with $*"
 }
 
 # No process may hold a capability outside $2, nor run without no_new_privs.
 expect_all_within() {
   local table=$1 allowed=$2 pid name eff bnd nnp bad=
   while read -r pid _ name _ _ _ _ _ eff bnd _ nnp; do
-    if (((0x$eff & ~0x$allowed) != 0)) || (((0x$bnd & ~0x$allowed) != 0)) || [ "$nnp" != 1 ]; then
+    if (((0x$eff & ~0x$allowed) != 0)) || (((0x$bnd & ~0x$allowed) != 0)) || [[ "$nnp" != 1 ]]; then
       not_ok "process $pid ($name) has CapEff $eff, CapBnd $bnd, NoNewPrivs $nnp"
       bad=1
     fi
   done <<<"$table"
-  [ -n "$bad" ] || ok "every process stays within capabilities $allowed and has no_new_privs"
+  [[ -n "$bad" ]] || ok "every process stays within capabilities $allowed and has no_new_privs"
 }
 
 expect_exit() { # description, expected exit code (or nonzero), log pattern, docker run args...
@@ -152,7 +152,7 @@ expect_exit() { # description, expected exit code (or nonzero), log pattern, doc
   shift 3
   local out rc=0
   out=$(timeout 60 docker run --rm --label "$LABEL" "$@" 2>&1) || rc=$?
-  if { [ "$rc" = "$code" ] || { [ "$code" = nonzero ] && [ "$rc" != 0 ] && [ "$rc" != 124 ]; }; } &&
+  if { [[ "$rc" = "$code" ]] || { [[ "$code" = nonzero ]] && [[ "$rc" != 0 ]] && [[ "$rc" != 124 ]]; }; } &&
     grep -q -- "$pattern" <<<"$out"; then
     ok "$what"
   else
@@ -173,15 +173,15 @@ FS_GROUP_HELPER='gid="$1"; shift
 for t in find chgrp chmod; do command -v "$t" >/dev/null 2>&1 || exit 127; done
 rc=0
 for d in "$@"; do
-  if [ -z "$(find "$d" -maxdepth 0 -group "$gid" -perm -2070 2>/dev/null)" ]; then
+  if [[ -z "$(find "$d" -maxdepth 0 -group "$gid" -perm -2070 2>/dev/null)" ]]; then
     ok=1
     find "$d" -mindepth 1 -xdev ! -group "$gid" -exec chgrp -h "$gid" {} + || ok=0
     find "$d" -mindepth 1 -xdev -type d ! -perm -2070 -exec chmod g+rwxs {} + || ok=0
     find "$d" -mindepth 1 -xdev ! -type d ! -type l ! -perm -060 -exec chmod g+rw {} + || ok=0
-    if [ "$ok" = 1 ]; then
+    if [[ "$ok" = 1 ]]; then
       chgrp "$gid" "$d" && chmod g+rwxs "$d" || ok=0
     fi
-    [ "$ok" = 1 ] || rc=1
+    [[ "$ok" = 1 ]] || rc=1
   fi
 done
 exit $rc'
@@ -193,7 +193,7 @@ logged() { docker logs "$1" 2>&1 | grep -F -- "$2" >/dev/null; } # container, fi
 
 landlock_on() { # container: the entrypoint confined the adapter with Landlock (or the run allows a kernel without)
   if docker logs "$1" 2>&1 | grep -- "Landlock on" >/dev/null; then return 0; fi
-  [ "${REEVE_BT_TEST_ALLOW_NO_LANDLOCK:-}" = 1 ] && echo "     (this kernel offers no Landlock; allowed by REEVE_BT_TEST_ALLOW_NO_LANDLOCK)"
+  [[ "${REEVE_BT_TEST_ALLOW_NO_LANDLOCK:-}" = 1 ]] && echo "     (this kernel offers no Landlock; allowed by REEVE_BT_TEST_ALLOW_NO_LANDLOCK)"
 }
 
 PROBE_MOUNT=(-v "$HERE/dbus_probe.py:/usr/local/lib/dbus_probe.py:ro")
@@ -232,7 +232,7 @@ docker exec "$bundled" kill "$old_pid"
 restarted=
 for _ in $(seq 1 30); do
   new_pid=$(procs "$bundled" | awk '$3 == "bluetoothd" { print $1 }')
-  if [ -n "$new_pid" ] && [ "$new_pid" != "$old_pid" ]; then restarted=1; break; fi
+  if [[ -n "$new_pid" ]] && [[ "$new_pid" != "$old_pid" ]]; then restarted=1; break; fi
   sleep 0.5
 done
 check "the restart loop starts bluetoothd again when it exits" test -n "$restarted"
@@ -345,7 +345,7 @@ expect_exit "bluezSource=host refuses to start without the host's bus" 78 "no D-
 expect_exit "an unknown bluezSource is refused" 78 "unknown REEVE_BT_BLUEZ_SOURCE" \
   "${BUNDLED_RUN[@]}" "${ENV[@]}" -e REEVE_BT_BLUEZ_SOURCE=hosted "$IMAGE"
 
-if [ "$failures" -ne 0 ]; then
+if [[ "$failures" -ne 0 ]]; then
   echo "$failures check(s) failed"
   for c in "$bundled" "$host"; do
     echo "--- logs of $c"

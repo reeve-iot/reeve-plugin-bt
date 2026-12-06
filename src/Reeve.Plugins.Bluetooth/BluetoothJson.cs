@@ -52,10 +52,10 @@ internal static class BluetoothJson
 
     public static JsonSerializerOptions PayloadOptions { get; } = CreatePayloadOptions();
 
-    public static JsonTypeInfo<object> Object { get; } = (JsonTypeInfo<object>)PayloadOptions.GetTypeInfo(typeof(object));
+    public static JsonTypeInfo<object> Object { get; } = PayloadOptions.GetTypeInfo<object>();
 
     public static JsonTypeInfo<IDictionary<string, object>> Telemetry { get; } =
-        (JsonTypeInfo<IDictionary<string, object>>)PayloadOptions.GetTypeInfo(typeof(IDictionary<string, object>));
+        PayloadOptions.GetTypeInfo<IDictionary<string, object>>();
 
     public static JsonTypeInfo<BluetoothConfigureCommandPayload> ConfigureCommand =>
         BluetoothPayloadJsonContext.Default.BluetoothConfigureCommandPayload;

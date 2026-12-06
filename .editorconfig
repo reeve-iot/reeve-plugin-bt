@@ -1,0 +1,9 @@
+root = true
+
+[tests/**.cs]
+dotnet_diagnostic.CA1861.severity = none
+dotnet_diagnostic.CA1859.severity = none
+dotnet_diagnostic.CA2027.severity = none
+dotnet_diagnostic.xUnit1042.severity = none
+dotnet_diagnostic.xUnit1044.severity = none
+dotnet_diagnostic.xUnit1045.severity = none

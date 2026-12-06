@@ -132,7 +132,7 @@ public sealed partial class BluetoothPlugin
         await _hostServices.DeviceEvents.DeviceDiscoveredAsync(upgraded, ct).ConfigureAwait(false);
     }
 
-    private TypedDiscoveredDevice? ApplyStateUpgrade(string externalId, string stateJson)
+    private DiscoveredSensorDevice? ApplyStateUpgrade(string externalId, string stateJson)
     {
         var existed = _deviceRegistry.TryGetValue(externalId, out var existing);
         if (existed && existing is not DiscoveredUnknownDevice)
@@ -192,7 +192,7 @@ public sealed partial class BluetoothPlugin
         }
     }
 
-    private TypedDiscoveredDevice BuildDiscoveredDevice(DiscoveredDeviceMessage message)
+    private static TypedDiscoveredDevice BuildDiscoveredDevice(DiscoveredDeviceMessage message)
     {
         var externalId = message.ExternalId;
         var friendlyName = string.IsNullOrWhiteSpace(message.FriendlyName) ? externalId : message.FriendlyName!;
@@ -231,7 +231,7 @@ public sealed partial class BluetoothPlugin
             BatteryLevel: battery);
     }
 
-    private static IReadOnlyList<string>? TryReadBleDiscoveryCapabilities(DiscoveredDeviceMessage message)
+    private static string[]? TryReadBleDiscoveryCapabilities(DiscoveredDeviceMessage message)
     {
         if (message.Metadata is null || message.Metadata.Count == 0)
         {
@@ -283,7 +283,7 @@ public sealed partial class BluetoothPlugin
         return doc.RootElement.ValueKind == JsonValueKind.Object ? doc.RootElement.Clone() : null;
     }
 
-    private static IReadOnlyList<string> ReadStringArray(JsonElement obj, string property)
+    private static string[] ReadStringArray(JsonElement obj, string property)
     {
         if (obj.TryGetProperty(property, out var arr) && arr.ValueKind == JsonValueKind.Array)
         {

@@ -5,15 +5,17 @@ using Reeve.PluginAbstractions.Configuration;
 
 namespace Reeve.Plugins.Bluetooth;
 
-public sealed class BluetoothSetBindkeyActionFlow : IInstanceActionFlow
+public sealed partial class BluetoothSetBindkeyActionFlow : IInstanceActionFlow
 {
     internal const string StepIntro = "set-bindkey-intro";
     internal const string StepForm = "set-bindkey-form";
     internal const string FieldExternalId = "ExternalId";
     internal const string FieldBindkey = "Bindkey";
 
-    private static readonly Regex MacRegex = new("^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$", RegexOptions.Compiled);
-    private static readonly Regex BindkeyRegex = new("^[0-9A-Fa-f]{32}$", RegexOptions.Compiled);
+    [GeneratedRegex("^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex MacRegex();
+    [GeneratedRegex("^[0-9A-Fa-f]{32}$", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex BindkeyRegex();
 
     private readonly BluetoothPlugin _plugin;
 
@@ -39,13 +41,13 @@ public sealed class BluetoothSetBindkeyActionFlow : IInstanceActionFlow
     {
         return stepId switch
         {
-            StepIntro => Task.FromResult(HandleIntro()),
+            StepIntro => Task.FromResult<ConfigFlowResult>(HandleIntro()),
             StepForm => HandleFormAsync(answers, context, cancellationToken),
             _ => Task.FromResult<ConfigFlowResult>(new ConfigFlowResult.Error($"Unknown action flow step '{stepId}'.")),
         };
     }
 
-    private ConfigFlowResult HandleIntro()
+    private ConfigFlowResult.NextStep HandleIntro()
     {
         var devices = _plugin.DiscoveredDevices;
         var listing = devices.Count == 0
@@ -84,13 +86,13 @@ public sealed class BluetoothSetBindkeyActionFlow : IInstanceActionFlow
         CancellationToken ct)
     {
         var externalIdRaw = answers.TryGetValue(FieldExternalId, out var eid) ? eid?.ToString()?.Trim() : null;
-        if (string.IsNullOrWhiteSpace(externalIdRaw) || !MacRegex.IsMatch(externalIdRaw))
+        if (string.IsNullOrWhiteSpace(externalIdRaw) || !MacRegex().IsMatch(externalIdRaw))
         {
             return new ConfigFlowResult.Retry("Enter a valid device MAC address (six colon-separated hex bytes, e.g. A4:C1:38:12:34:56).");
         }
 
         var bindkeyRaw = answers.TryGetValue(FieldBindkey, out var bk) ? bk?.ToString()?.Trim() : null;
-        if (string.IsNullOrWhiteSpace(bindkeyRaw) || !BindkeyRegex.IsMatch(bindkeyRaw))
+        if (string.IsNullOrWhiteSpace(bindkeyRaw) || !BindkeyRegex().IsMatch(bindkeyRaw))
         {
             return new ConfigFlowResult.Retry("The bindkey must be exactly 32 hexadecimal characters (16 bytes).");
         }
