@@ -30,12 +30,13 @@ package's licence cannot be reproduced. See [THIRD-PARTY-NOTICES.md](THIRD-PARTY
 ### Plugin package
 
 `reeve-plugindev pack`, from the `Reeve.PluginDev` dotnet tool, publishes the plugin, strips the assemblies the
-host provides and writes the release manifest and layer. For the host BlueZ plugin, set `BluetoothBlueZ=host`
+host provides and writes the release manifest, with the `declared` section the Reeve 1.3.0 platform registers the
+plugin from, and the layer. For the host BlueZ plugin, set `BluetoothBlueZ=host`
 (the plugin type its factory declares) and pass `--manifest reeve-plugin.host.json`; `reeve-plugindev validate`
 refuses a manifest whose type differs from the factory's:
 
 ```bash
-dotnet tool install Reeve.PluginDev --version 1.1.0 --tool-path .reeve-tools
+dotnet tool install Reeve.PluginDev --version 1.3.0 --tool-path .reeve-tools
 .reeve-tools/reeve-plugindev pack --project src/Reeve.Plugins.Bluetooth/Reeve.Plugins.Bluetooth.csproj \
   --manifest reeve-plugin.json --out pack-out --version 0.0.0-dev --unsigned
 ```
