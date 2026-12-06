@@ -7,6 +7,7 @@
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>$(NoWarn);1591</NoWarn>
     <IsPackable>true</IsPackable>
+    <ReevePublishedLibrary>true</ReevePublishedLibrary>
     <PackageId>Reeve.Ble.Decoding</PackageId>
     <Description>Transport-agnostic BLE advertisement decode core: encrypted MiBeacon (0xFE95, AES-CCM) and BTHome v2 (0xFCD2) decoders, a per-MAC rotating-telemetry accumulator, and a raw GAP parser. Shared by the Reeve backend's ESPHome BLE-proxy source and the reeve-plugin-bt sidecar so the two cannot drift.</Description>
     <PackageTags>reeve bluetooth ble mibeacon bthome decoder</PackageTags>
