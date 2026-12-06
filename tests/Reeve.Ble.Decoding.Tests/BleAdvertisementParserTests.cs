@@ -25,7 +25,7 @@ public class BleAdvertisementParserTests
     {
         public string Name => "Faulty";
         public bool CanDecode(BluetoothAdvertisement advertisement) => true;
-        public DeviceData Decode(BluetoothAdvertisement advertisement) => throw new ArgumentOutOfRangeException("data");
+        public DeviceData Decode(BluetoothAdvertisement advertisement) => throw new ArgumentOutOfRangeException(nameof(advertisement));
     }
 
     [Fact]

@@ -125,7 +125,7 @@ public class BTHomeDecoder : IBleDecoder
         }
     }
 
-    private DeviceData CreateGeneric(BluetoothAdvertisement advertisement) => new(
+    private static DeviceData CreateGeneric(BluetoothAdvertisement advertisement) => new(
         Vendor: "BTHome",
         ProductId: null,
         FriendlyName: advertisement.Name ?? "BTHome Device",

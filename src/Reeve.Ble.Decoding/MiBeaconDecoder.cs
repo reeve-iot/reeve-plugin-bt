@@ -85,7 +85,7 @@ public class MiBeaconDecoder : IBleDecoder
         );
     }
 
-    private byte[] Decrypt(ReadOnlySpan<byte> objectData, string address, ushort productId, byte frameCounter, byte[] bindkey)
+    private static byte[] Decrypt(ReadOnlySpan<byte> objectData, string address, ushort productId, byte frameCounter, byte[] bindkey)
     {
         if (objectData.Length < 7)
             throw new InvalidOperationException($"Encrypted MiBeacon payload too short ({objectData.Length} bytes).");
