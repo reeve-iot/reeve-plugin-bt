@@ -47,7 +47,7 @@ internal static class BluetoothDisplayText
                     break;
             }
 
-            sb.Append(rune.ToString());
+            sb.Append(rune);
             length++;
         }
 

@@ -2,7 +2,7 @@
 set -euo pipefail
 
 usage="usage: image-index.sh <reeve-plugin.json> <index-out> <amd64-image.tar> <arm64-image.tar>"
-[ "$#" -eq 4 ] || { echo "$usage" >&2; exit 2; }
+[[ "$#" -eq 4 ]] || { echo "$usage" >&2; exit 2; }
 plugin_manifest="$1"
 out="$2"
 architectures=(amd64 arm64)
@@ -15,7 +15,7 @@ fail() {
 
 blob() {
     local path="$1/blobs/sha256/${2#sha256:}"
-    [ -f "$path" ] || fail "the $3 layout has no blob $2"
+    [[ -f "$path" ]] || fail "the $3 layout has no blob $2"
     echo "$path"
 }
 
@@ -32,7 +32,7 @@ manifests=()
 labels=()
 for arch in "${architectures[@]}"; do
     tarball="${tarballs[$arch]}"
-    [ -f "$tarball" ] || fail "the $arch image was not built: $tarball is missing"
+    [[ -f "$tarball" ]] || fail "the $arch image was not built: $tarball is missing"
     layout="$work/$arch"
     mkdir -p "$layout"
     tar -xf "$tarball" -C "$layout"
@@ -51,7 +51,7 @@ for arch in "${architectures[@]}"; do
 done
 
 for label in "${labels[@]}"; do
-    [ "$label" = "${labels[0]}" ] || fail "the images carry different org.opencontainers.image labels: ${labels[*]}"
+    [[ "$label" = "${labels[0]}" ]] || fail "the images carry different org.opencontainers.image labels: ${labels[*]}"
 done
 
 printf '%s\n' "${manifests[@]}" |

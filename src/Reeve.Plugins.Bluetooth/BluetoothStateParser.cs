@@ -45,7 +45,7 @@ public static class BluetoothStateParser
         }
     }
 
-    private static CanonicalDevice ParseSensor(
+    private static SensorDevice ParseSensor(
         DiscoveredSensorDevice d, Guid id, string sourceId, string friendlyName, VendorPayload p, bool online, DateTimeOffset? ts)
     {
         return new SensorDevice(
@@ -64,7 +64,7 @@ public static class BluetoothStateParser
     private static double? ReadDoubleOrNull(VendorPayload p, string? key) =>
         key is null ? null : p.GetDouble(key);
 
-    private static IReadOnlyList<CanonicalUnmappedProperty>? MapUnmappedOrNull(
+    private static List<CanonicalUnmappedProperty>? MapUnmappedOrNull(
         IReadOnlyCollection<DiscoveredUnmappedProperty>? properties, VendorPayload p)
     {
         if (properties is null || properties.Count == 0)
