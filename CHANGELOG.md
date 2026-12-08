@@ -4,6 +4,18 @@ All notable changes to this project are recorded here, following
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The plugin and the adapter image are released together
 under one `vX.Y.Z` tag.
 
+## [1.3.0] - 2026-12-08
+
+### Changed
+
+- Built on Reeve SDK 1.4.0 and packed with Reeve.PluginDev 1.4.0. The plugins need a Reeve host with SDK 1.4.0
+  support: their manifests declare `minSdkVersion` 1.4.0 in place of `minBackendVersion`.
+- Both plugins are signed with the new ML-DSA-65 publisher key, which a host that adopts SDK 1.4.0 verifies in place
+  of the previous Ed25519 key.
+- The Release workflow refuses a packed manifest whose `minSdkVersion` differs from the committed one.
+- The adapter builds against the `Reeve.Ble.Decoding` project of this repository, which is published to nuget.org
+  from here under its own version (see `src/Reeve.Ble.Decoding/CHANGELOG.md`).
+
 ## [1.2.2] - 2026-12-06
 
 ### Changed

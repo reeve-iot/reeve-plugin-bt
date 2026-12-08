@@ -13,6 +13,7 @@ WORKDIR /src
 COPY nuget.config Directory.Build.props Directory.Build.targets ./
 COPY tools/third-party-notices/ThirdPartyNotices.targets tools/third-party-notices/WriteThirdPartyNotices.cs tools/third-party-notices/
 COPY tools/third-party-notices/licenses/ tools/third-party-notices/licenses/
+COPY src/Reeve.Ble.Decoding/ src/Reeve.Ble.Decoding/
 COPY src/Reeve.Adapters.Bluetooth/ src/Reeve.Adapters.Bluetooth/
 
 ARG TARGETARCH

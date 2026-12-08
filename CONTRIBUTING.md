@@ -11,7 +11,7 @@ dotnet build ReevePluginBt.slnx -c Release
 Every project targets `net11.0`, so the plugin loads only into a Reeve host on .NET 11. The Reeve SDK version is
 set once, as `ReeveSdkVersion` in `Directory.Build.props`. Keep it at or below the oldest Reeve version the
 plugin supports: a host refuses a plugin built against a newer SDK than its own. The manifest's
-`minBackendVersion` in `reeve-plugin.json` states that floor.
+`minSdkVersion` in `reeve-plugin.json` states that floor.
 
 The plugin and the adapter build with the trim and AOT analyzers, and their warnings fail the build. Serialize
 JSON through a `JsonSerializerContext` or a `JsonTypeInfo<T>` overload, never the reflection overloads.
@@ -30,13 +30,13 @@ package's licence cannot be reproduced. See [THIRD-PARTY-NOTICES.md](THIRD-PARTY
 ### Plugin package
 
 `reeve-plugindev pack`, from the `Reeve.PluginDev` dotnet tool, publishes the plugin, strips the assemblies the
-host provides and writes the release manifest, with the `declared` section the Reeve 1.3.0 platform registers the
+host provides and writes the release manifest, with the `declared` section the Reeve platform registers the
 plugin from, and the layer. For the host BlueZ plugin, set `BluetoothBlueZ=host`
 (the plugin type its factory declares) and pass `--manifest reeve-plugin.host.json`; `reeve-plugindev validate`
 refuses a manifest whose type differs from the factory's:
 
 ```bash
-dotnet tool install Reeve.PluginDev --version 1.3.0 --tool-path .reeve-tools
+dotnet tool install Reeve.PluginDev --version 1.4.0 --tool-path .reeve-tools
 .reeve-tools/reeve-plugindev pack --project src/Reeve.Plugins.Bluetooth/Reeve.Plugins.Bluetooth.csproj \
   --manifest reeve-plugin.json --out pack-out --version 0.0.0-dev --unsigned
 ```
@@ -100,7 +100,7 @@ the adapter are released together under that tag. The Release workflow:
 2. builds the adapter image natively on an amd64 and an arm64 runner, joins the two images into one OCI image
    index with `tools/image-index.sh` and records the index digest;
 3. stamps that index digest into both plugin manifests, packs the `bluetooth` and `bluetooth-host` plugins, signs
-   them with the `REEVE_PLUGIN_SIGNING_KEY` secret (an Ed25519 key in PEM form, signer label `reeve`), refusing a
+   them with the `REEVE_PLUGIN_SIGNING_KEY` secret (an ML-DSA-65 key in PEM form, signer label `reeve`), refusing a
    key that is not the official publisher key Reeve trusts, and validates each against its factory. That job runs
    in the `release` environment, which holds the secret;
 4. pushes each architecture's image by digest and the index to
@@ -113,3 +113,12 @@ Nothing is pushed until every build step has passed. A published version is neve
 release a new patch version. Packages that ghcr.io creates on a first push are private, so on the first release
 the anonymous pull check fails; make the new packages public in the organisation's package settings and use
 **Re-run failed jobs**. **Re-run all jobs** would rebuild and be refused as already published.
+
+### Releasing Reeve.Ble.Decoding
+
+The decoding library is released from the same repository under its own tag. Set `ReeveBleDecodingVersion` in
+`Directory.Build.props`, add a `## [X.Y.Z]` section to `src/Reeve.Ble.Decoding/CHANGELOG.md`, and push the tag
+`ble-decoding/vX.Y.Z` on `main`. The Release Reeve.Ble.Decoding workflow checks that the tag equals the property,
+builds and tests the library, packs it, pushes it to nuget.org through trusted publishing in the `nuget`
+environment and creates a GitHub Release from the library's changelog section. The plugin's Release workflow
+does not run for this tag. CI packs the library on every pull request without pushing it.

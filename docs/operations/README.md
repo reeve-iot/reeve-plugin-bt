@@ -4,8 +4,8 @@ How to install, configure, upgrade and back up the Bluetooth LE integration.
 
 ## Requirements
 
-- Reeve 1.1.0 or later. The plugin's floor is the `minBackendVersion` in `reeve-plugin.json`. The plugin needs
-  the permissions `storage`, `workloads.deploy` and `workloads.command`.
+- A Reeve host that provides SDK 1.4.0 or a later 1.x. The plugin's floor is the `minSdkVersion` in
+  `reeve-plugin.json`. The plugin needs the permissions `storage`, `workloads.deploy` and `workloads.command`.
 - A 64-bit Linux node (`linux/amd64` or `linux/arm64`) with a working BLE radio, built in or a USB dongle (`hciconfig` lists it as an
   `hciN`).
 - One of the two variants of the plugin (see [Privileges](#privileges)):
@@ -314,7 +314,7 @@ The script loads `vhci-hcd`, attaches the device, waits for the new `hciN` and p
 Upgrading the plugin installs a new OCI artifact, and Reeve redeploys the adapter from the image digest stamped
 into that release. The plugin and the adapter always come from the same `vX.Y.Z` release.
 
-Install a version whose `minBackendVersion` your Reeve satisfies. The bindkey volume carries over; do not delete
+Install a version whose `minSdkVersion` your Reeve satisfies. The bindkey volume carries over; do not delete
 it.
 
 ## Backup

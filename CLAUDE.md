@@ -32,14 +32,15 @@ contracts](docs/architecture/README.md#wire-contracts)) change together, and `As
 `reeve-plugin.json`.
 
 `<ReeveSdkVersion>` in `Directory.Build.props` is the single SDK pin and stays at or below the oldest host the plugin
-supports; `minBackendVersion` in `reeve-plugin.json` states that floor and `PLUGINDEV_VERSION` in the workflows moves on
+supports; `minSdkVersion` in `reeve-plugin.json` states that floor and `PLUGINDEV_VERSION` in the workflows moves on
 its own, with the `Reeve.PluginDev` release the plugins are packed with, whose `pack` writes the manifest's `declared`
-section that Reeve 1.3.0 and later require. The adapter is published as Native AOT and talks to BlueZ through
+section a Reeve host registers a native plugin from. The adapter is published as Native AOT and talks to BlueZ through
 `Tmds.DBus.Protocol`, with proxies generated at build time from `src/Reeve.Adapters.Bluetooth/BlueZ/bluez.xml`; a D-Bus
 library that builds proxies at run time cannot be used, and a bump of `Tmds.DBus.Protocol` needs a run against a real
 radio. Plugin and adapter build with the trim and AOT analyzers, so serialize through a `JsonSerializerContext`, never
-the reflection overloads, and widen adapter telemetry with `ProtocolValues` before it is published. Keep
-`<EnableDynamicLoading>true</EnableDynamicLoading>` on the plugin project.
+the reflection overloads. Keep `<EnableDynamicLoading>true</EnableDynamicLoading>` on the plugin project.
+`src/Reeve.Ble.Decoding` is also published as a NuGet package, with its own version and tag;
+[CONTRIBUTING.md](CONTRIBUTING.md#releasing-reevebledecoding) describes it.
 
 ## Engineering principles
 
