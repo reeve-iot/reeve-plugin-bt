@@ -38,9 +38,9 @@ section a Reeve host registers a native plugin from. The adapter is published as
 `Tmds.DBus.Protocol`, with proxies generated at build time from `src/Reeve.Adapters.Bluetooth/BlueZ/bluez.xml`; a D-Bus
 library that builds proxies at run time cannot be used, and a bump of `Tmds.DBus.Protocol` needs a run against a real
 radio. Plugin and adapter build with the trim and AOT analyzers, so serialize through a `JsonSerializerContext`, never
-the reflection overloads. Keep
-`<EnableDynamicLoading>true</EnableDynamicLoading>` on the plugin project. `src/Reeve.Ble.Decoding` is also published as a
-NuGet package, with its own version and tag; [CONTRIBUTING.md](CONTRIBUTING.md#releasing-reevebledecoding) describes it.
+the reflection overloads. Keep `<EnableDynamicLoading>true</EnableDynamicLoading>` on the plugin project.
+`src/Reeve.Ble.Decoding` is also published as a NuGet package, with its own version and tag;
+[CONTRIBUTING.md](CONTRIBUTING.md#releasing-reevebledecoding) describes it.
 
 ## Engineering principles
 
