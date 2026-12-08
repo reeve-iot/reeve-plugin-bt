@@ -335,10 +335,10 @@ learned from the other.
 - The adapter is published as Native AOT, so nothing in it builds code or reflects over types at run time. Its
   D-Bus proxies are generated at build time. A publish fails on any trim or AOT warning, including IL2104 and
   IL3053, the summaries the AOT compiler prints for a dependency with such warnings.
-- Every value in a frame's telemetry or metadata is a `bool`, `int`, `long`, `double`, `string` or one of the
-  protocol's other registered types before it leaves the adapter (`ProtocolValues` widens the rest). The protocol
-  serialises them through its source-generated JSON context, which has no reflection fallback in a Native AOT
-  binary. The adapter tests run with that fallback off, so a value of another type fails them.
+- Every value in a frame's telemetry or metadata is of a type the protocol registers: the numeric primitives, `bool`,
+  `string` and the other types its JSON context lists. The protocol serialises them through that source-generated
+  context, which has no reflection fallback in a Native AOT binary. The adapter tests run with that fallback off, so
+  a value of another type fails them.
 - A bindkey is never sent unencrypted, never logged and never stored in a checkpoint.
 - The bindkey actions are plugin instance actions, so Reeve checks `integrations.manage` before running them. The
   plugin maps no HTTP routes.
