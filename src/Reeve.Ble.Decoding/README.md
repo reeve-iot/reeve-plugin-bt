@@ -10,8 +10,6 @@ dotnet add package Reeve.Ble.Decoding
 
 The ESPHome plugin's Bluetooth proxy and the Bluetooth plugin share it, so both decode identically.
 
-Documentation: https://github.com/reeve-iot/reeve/tree/main/docs
-
-Source and issues: https://github.com/reeve-iot/reeve
+Source, documentation and issues: https://github.com/reeve-iot/reeve-plugin-bt
 
 Licensed under the MIT license.

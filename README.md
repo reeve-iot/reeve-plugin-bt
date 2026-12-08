@@ -51,6 +51,16 @@ instance.
   LYWSD02, MJWSD05MMC and HHCCJCY01 (Flower Care). Decoding goes by the reading, not by the model.
 - BTHome v2, unencrypted: temperature, humidity and battery.
 
+## Reeve.Ble.Decoding
+
+The BLE advertisement decoders (encrypted MiBeacon, BTHome v2, raw GAP data and the per-address telemetry
+accumulator) live in [src/Reeve.Ble.Decoding](src/Reeve.Ble.Decoding) and are published to nuget.org as
+[Reeve.Ble.Decoding](https://www.nuget.org/packages/Reeve.Ble.Decoding). The Bluetooth adapter builds against the
+project; other Reeve plugins that decode the same advertisements install the package. The library has a version
+of its own, `ReeveBleDecodingVersion` in `Directory.Build.props`, and a changelog next to it. A
+`ble-decoding/vX.Y.Z` tag on `main` releases it, independently of the plugin's `vX.Y.Z` tag, as
+described in [CONTRIBUTING.md](CONTRIBUTING.md#releasing-reevebledecoding).
+
 ## Documentation
 
 - [Operations](docs/operations/README.md): install,

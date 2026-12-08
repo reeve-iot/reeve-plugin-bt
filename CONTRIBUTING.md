@@ -113,3 +113,12 @@ Nothing is pushed until every build step has passed. A published version is neve
 release a new patch version. Packages that ghcr.io creates on a first push are private, so on the first release
 the anonymous pull check fails; make the new packages public in the organisation's package settings and use
 **Re-run failed jobs**. **Re-run all jobs** would rebuild and be refused as already published.
+
+### Releasing Reeve.Ble.Decoding
+
+The decoding library is released from the same repository under its own tag. Set `ReeveBleDecodingVersion` in
+`Directory.Build.props`, add a `## [X.Y.Z]` section to `src/Reeve.Ble.Decoding/CHANGELOG.md`, and push the tag
+`ble-decoding/vX.Y.Z` on `main`. The Release Reeve.Ble.Decoding workflow checks that the tag equals the property,
+builds and tests the library, packs it, pushes it to nuget.org through trusted publishing in the `nuget`
+environment and creates a GitHub Release from the library's changelog section. The plugin's Release workflow
+does not run for this tag. CI packs the library on every pull request without pushing it.

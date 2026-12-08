@@ -18,7 +18,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="Reeve.Ble.Decoding" Version="$(ReeveSdkVersion)" />
+    <ProjectReference Include="..\Reeve.Ble.Decoding\Reeve.Ble.Decoding.csproj" />
   </ItemGroup>
 
   <ItemGroup>
