@@ -97,7 +97,7 @@ The `CI` workflow also uploads a SonarQube Cloud analysis when the `SONAR_TOKEN`
 built-in **Sonar way comprehensive** quality profile, and everything else about the analysis lives in
 `.github/sonarqube/SonarQube.Analysis.xml`, which the scanner reads through `/s:`: the coverage
 settings and the rules the repository turns off. SonarQube Cloud raises only rules scoped to test code in the test
-projects, the harness included.
+projects.
 
 | Rule | Why it is off |
 |---|---|
