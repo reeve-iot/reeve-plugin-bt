@@ -61,8 +61,8 @@ RUN printf '%s\n' \
         '' \
         '## Operating system packages' \
         '' \
-        'The operating system packages of this image, with their licences and the written offer for their source code,' \
-        'are listed in `/usr/share/doc/reeve/OS-PACKAGES.md`.' \
+        'The operating system packages of this image, with their licences and the written offer' \
+        'for their source code, are listed in `/usr/share/doc/reeve/OS-PACKAGES.md`.' \
     >> /app/THIRD-PARTY-NOTICES.md
 
 # A runtime that does not set a user starts the image as reeve, which suits the host variant. The bundled BlueZ
