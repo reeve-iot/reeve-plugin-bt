@@ -14,7 +14,7 @@ public class FileBindkeyStore : IBindkeyStore
     private readonly string _filePath;
     private readonly byte[] _masterKey;
     private Dictionary<string, string> _encryptedKeys = new();
-    private readonly object _lock = new();
+    private readonly Lock _lock = new();
 
     public FileBindkeyStore(IOptions<BluetoothAdapterOptions> options)
     {

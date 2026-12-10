@@ -146,7 +146,7 @@ public sealed partial class BluetoothPlugin
             return null;
         }
 
-        var friendlyName = !string.IsNullOrWhiteSpace(existing?.FriendlyName) ? existing!.FriendlyName
+        var friendlyName = !string.IsNullOrWhiteSpace(existing?.FriendlyName) ? existing.FriendlyName
             : _evictedNames.TryRemove(externalId, out var evictedName) ? evictedName
             : externalId;
 
@@ -195,7 +195,7 @@ public sealed partial class BluetoothPlugin
     private static TypedDiscoveredDevice BuildDiscoveredDevice(DiscoveredDeviceMessage message)
     {
         var externalId = message.ExternalId;
-        var friendlyName = string.IsNullOrWhiteSpace(message.FriendlyName) ? externalId : message.FriendlyName!;
+        var friendlyName = string.IsNullOrWhiteSpace(message.FriendlyName) ? externalId : message.FriendlyName;
 
         var vendorCaps = TryReadBleDiscoveryCapabilities(message);
         if (vendorCaps is not null)
