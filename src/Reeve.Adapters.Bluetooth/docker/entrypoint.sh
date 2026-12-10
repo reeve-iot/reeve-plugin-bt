@@ -142,6 +142,7 @@ case "$STORE_PATH" in
 esac
 case "$ADAPTER_WRITES" in
   *[[:space:]]*[[:space:]]*) fail "the bindkey store path '${STORE_PATH}' must not contain blanks" ;;
+  *) ;;
 esac
 
 case "$SOURCE" in
@@ -221,6 +222,7 @@ fi
 if command -v hciconfig >/dev/null 2>&1; then
   case "$(printf '%s' "$ADAPTER" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')" in
     auto | '') ADAPTER=auto ;;
+    *) ;;
   esac
   if [ "$ADAPTER" = auto ]; then
     for device in /sys/class/bluetooth/hci*; do

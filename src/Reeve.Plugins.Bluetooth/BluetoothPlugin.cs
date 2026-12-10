@@ -302,9 +302,9 @@ public sealed partial class BluetoothPlugin : IInputPlugin, IInstanceActionFlowP
 
     public Task TriggerResyncAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
-    public Task SendDeviceCommandAsync(string externalId, string commandKind, string payloadJson, CancellationToken ct) =>
+    public Task SendDeviceCommandAsync(string deviceSourceId, string commandName, string payloadJson, CancellationToken cancellationToken) =>
         throw new NotSupportedException(
-            $"Bluetooth devices are read-only BLE sensors: '{commandKind}' for {externalId} cannot be sent to the device.");
+            $"Bluetooth devices are read-only BLE sensors: '{commandName}' for {deviceSourceId} cannot be sent to the device.");
 
     public PluginHealthReport GetHealth()
     {

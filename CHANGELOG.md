@@ -4,6 +4,13 @@ All notable changes to this project are recorded here, following
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The plugin and the adapter image are released together
 under one `vX.Y.Z` tag.
 
+## [1.3.1] - 2026-12-10
+
+### Changed
+
+- The Bluetooth plugin's command member and the adapter image's build and entrypoint follow the analyser findings
+  of the quality gate; the plugins' behaviour is unchanged.
+
 ## [1.3.0] - 2026-12-08
 
 ### Changed

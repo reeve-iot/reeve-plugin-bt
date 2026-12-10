@@ -5,6 +5,7 @@ script="$(cd "$(dirname "$0")" && pwd)/os-packages.sh"
 base="$(mktemp -d)"
 trap 'rm -rf "$base"' EXIT
 failures=0
+glibc_copyright='glibc copyright'
 cases=0
 
 check() {
@@ -50,8 +51,8 @@ dpkg_happy_path() {
     root="$(new_root happy)"
     install_dpkg_shim "$root"
     add_dpkg_package "$root" bash 5.2-1 bash 'bash copyright' 5.2-1
-    add_dpkg_package "$root" libc6 2.40-1 glibc 'glibc copyright' 2.40-1
-    add_dpkg_package "$root" libc-bin 2.40-1 glibc 'glibc copyright' 2.40-1
+    add_dpkg_package "$root" libc6 2.40-1 glibc "$glibc_copyright" 2.40-1
+    add_dpkg_package "$root" libc-bin 2.40-1 glibc "$glibc_copyright" 2.40-1
     add_dpkg_package "$root" tzdata 1:2025b-1 tzdata 'tz copyright' 1:2025b-1
     out="$root/out/OS-PACKAGES.md"
     run_dpkg "$root" &&
@@ -62,7 +63,7 @@ dpkg_happy_path() {
         contains "$out" 'Ask by opening an issue at https://github.com/reeve-iot/reeve-plugin-bt/issues.' &&
         contains "$out" 'https://launchpad.net/ubuntu/+source/glibc/2.40-1' &&
         contains "$out" 'https://launchpad.net/ubuntu/+source/tzdata/1:2025b-1' &&
-        contains "$out" 'glibc copyright' &&
+        contains "$out" "$glibc_copyright" &&
         contains "$out" 'GPL text'
 }
 
@@ -91,10 +92,10 @@ dpkg_other_distribution_fails() {
 dpkg_prints_each_copyright_once() {
     root="$(new_root once)"
     install_dpkg_shim "$root"
-    add_dpkg_package "$root" libc6 2.40-1 glibc 'glibc copyright' 2.40-1
-    add_dpkg_package "$root" libc-bin 2.40-1 glibc 'glibc copyright' 2.40-1
+    add_dpkg_package "$root" libc6 2.40-1 glibc "$glibc_copyright" 2.40-1
+    add_dpkg_package "$root" libc-bin 2.40-1 glibc "$glibc_copyright" 2.40-1
     run_dpkg "$root" &&
-        [ "$(grep -cF 'glibc copyright' "$root/out/OS-PACKAGES.md")" = 1 ] &&
+        [ "$(grep -cF "$glibc_copyright" "$root/out/OS-PACKAGES.md")" = 1 ] &&
         contains "$root/out/OS-PACKAGES.md" 'Applies to: libc-bin, libc6'
 }
 
