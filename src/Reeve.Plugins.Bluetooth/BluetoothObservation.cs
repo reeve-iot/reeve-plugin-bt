@@ -12,7 +12,7 @@ public sealed partial class BluetoothPlugin : IAdapterObservationConsumer, IAdap
 {
     private const int ObservationCheckpointSchemaVersion = 1;
 
-    private readonly object _observationGate = new();
+    private readonly Lock _observationGate = new();
     private bool _observationIncomplete;
     private int _observationIncompleteEpoch;
 

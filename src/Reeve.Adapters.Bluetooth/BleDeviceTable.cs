@@ -27,7 +27,7 @@ internal sealed class BleDeviceTable
 
     internal readonly record struct Heard(MergedState Merged, bool Announce, bool Publish, long SequenceNumber);
 
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
     private readonly Dictionary<string, Entry> _entries = new(StringComparer.Ordinal);
     private readonly TimeProvider _time;
     private readonly long _forgetAfter;

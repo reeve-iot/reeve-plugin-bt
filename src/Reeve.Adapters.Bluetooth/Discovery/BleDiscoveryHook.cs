@@ -19,7 +19,7 @@ public sealed class BleDiscoveryHook : IAsyncDisposable, IDisposable
     private Func<DiscoveredDeviceMessage, bool>? _publish;
 
     private readonly HashSet<string> _seen = new(StringComparer.OrdinalIgnoreCase);
-    private readonly object _seenLock = new();
+    private readonly Lock _seenLock = new();
 
     private readonly Channel<BluetoothAdvertisement> _channel;
     private readonly Task _workerTask;

@@ -4,7 +4,7 @@ using Tmds.DBus.Protocol;
 
 namespace Reeve.Adapters.Bluetooth;
 
-public class BlueZAdapterClient : IBluetoothAdapterClient, IDisposable
+public sealed class BlueZAdapterClient : IBluetoothAdapterClient, IDisposable
 {
     private readonly ILogger<BlueZAdapterClient> _logger;
     private readonly BluetoothAdapterOptions _options;
@@ -65,7 +65,7 @@ public class BlueZAdapterClient : IBluetoothAdapterClient, IDisposable
                 ["DuplicateData"] = true
             });
 
-            session.Track(new Timer(_ => _ = SweepTrackerAsync(armed), null, TrackerSweepInterval, TrackerSweepInterval));
+            session.Track(new Timer(state => _ = SweepTrackerAsync(armed), null, TrackerSweepInterval, TrackerSweepInterval));
 
             await ReportKnownDevicesAsync(armed, objectManager);
 
@@ -109,7 +109,7 @@ public class BlueZAdapterClient : IBluetoothAdapterClient, IDisposable
 
         if (adapters.Count == 0)
         {
-            throw new Exception(
+            throw new InvalidOperationException(
                 "No Bluetooth adapter found (auto-detect). Ensure a BLE controller is present and bluetoothd " +
                 "is exposing it on D-Bus.");
         }

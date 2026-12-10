@@ -7,6 +7,7 @@ namespace Reeve.Ble.Decoding;
 public class MiBeaconDecoder : IBleDecoder
 {
     public string Name => "MiBeacon";
+    private const string VendorName = "Xiaomi";
     private const string MiServiceUuid = "0000fe95-0000-1000-8000-00805f9b34fb";
     private readonly IBindkeyStore _bindkeyStore;
     private readonly ILogger<MiBeaconDecoder> _logger;
@@ -60,13 +61,13 @@ public class MiBeaconDecoder : IBleDecoder
                     }
                     catch (Exception ex)
                     {
-                        _metrics.RecordDecryptionFailure("Xiaomi");
+                        _metrics.RecordDecryptionFailure(VendorName);
                         _logger.LogDebug(ex, "Failed to decrypt MiBeacon frame");
                     }
                 }
                 else
                 {
-                    _metrics.RecordDecryptionFailure("Xiaomi");
+                    _metrics.RecordDecryptionFailure(VendorName);
                     _logger.LogDebug("Encrypted MiBeacon received but no bindkey found for device");
                 }
             }
@@ -77,7 +78,7 @@ public class MiBeaconDecoder : IBleDecoder
         }
 
         return new DeviceData(
-            Vendor: "Xiaomi",
+            Vendor: VendorName,
             ProductId: productId.ToString("X4"),
             FriendlyName: GetProductName(productId) ?? advertisement.Name ?? $"Mi {productId:X4}",
             Telemetry: telemetry,
@@ -189,7 +190,7 @@ public class MiBeaconDecoder : IBleDecoder
     };
 
     private static DeviceData CreateGeneric(BluetoothAdvertisement advertisement) => new(
-        Vendor: "Xiaomi",
+        Vendor: VendorName,
         ProductId: null,
         FriendlyName: advertisement.Name ?? "Mi Device",
         Telemetry: new Dictionary<string, object>(),
