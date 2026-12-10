@@ -236,6 +236,70 @@ public sealed class BluetoothBindkeyActionFlowTests
     }
 
     [Fact]
+    public void RemoveFlow_StartStep_IsInfoMessage()
+    {
+        RemoveFlow().StartStep.Mode.Should().Be(ConfigFlowStepMode.InfoMessage);
+        RemoveFlow().StartStep.Id.Should().Be("remove-bindkey-intro");
+    }
+
+    [Fact]
+    public async Task Remove_Intro_AdvancesToForm_WithAMacField()
+    {
+        var result = await RemoveFlow().SubmitAsync("remove-bindkey-intro", Empty(), Context(), CancellationToken.None);
+
+        var next = result.Should().BeOfType<ConfigFlowResult.NextStep>().Subject;
+        next.Step.Id.Should().Be("remove-bindkey-form");
+        var field = next.Step.Fields!.Single(f => f.Name == "ExternalId");
+        field.Required.Should().BeTrue();
+        field.DefaultValue.Should().BeNull();
+        field.Description.Should().Contain("no BLE devices discovered yet");
+    }
+
+    [Fact]
+    public async Task Remove_Intro_ListsDiscoveredDevices_AndPreselectsTheOnlyOne()
+    {
+        SeedDevice(Mac, "Bathroom thermometer");
+
+        var result = await RemoveFlow().SubmitAsync("remove-bindkey-intro", Empty(), Context(), CancellationToken.None);
+
+        var field = result.Should().BeOfType<ConfigFlowResult.NextStep>().Subject.Step.Fields!.Single(f => f.Name == "ExternalId");
+        field.Description.Should().Contain(Mac).And.Contain("Bathroom thermometer");
+        field.DefaultValue.Should().Be(Mac);
+    }
+
+    [Fact]
+    public async Task Remove_Form_InvalidMac_ReturnsRetry()
+    {
+        var result = await RemoveFlow().SubmitAsync(
+            "remove-bindkey-form", Answers(("ExternalId", "not-a-mac")), Context(), CancellationToken.None);
+
+        result.Should().BeOfType<ConfigFlowResult.Retry>();
+    }
+
+    [Fact]
+    public async Task Remove_Form_NamesTheDiscoveredDevice_WhenTheAdapterTookTheRemoval()
+    {
+        SeedDevice(Mac, "Bathroom thermometer");
+        _host.With<IWorkloadCommandSender>(new FakeWorkloadCommandSender());
+        await _plugin.StartAsync(CancellationToken.None);
+
+        var result = await RemoveFlow().SubmitAsync(
+            "remove-bindkey-form", Answers(("ExternalId", Mac.ToLowerInvariant())), Context(), CancellationToken.None);
+
+        var config = result.Should().BeOfType<ConfigFlowResult.Finish>().Subject.FinalConfig;
+        config["ExternalId"].Should().Be(Mac);
+        ((string)config["Description"]!).Should().Contain("Bathroom thermometer");
+    }
+
+    [Fact]
+    public async Task Remove_UnknownStep_ReturnsError()
+    {
+        var result = await RemoveFlow().SubmitAsync("nope", Empty(), Context(), CancellationToken.None);
+
+        result.Should().BeOfType<ConfigFlowResult.Error>();
+    }
+
+    [Fact]
     public void Plugin_ExposesBindkeysView_AndNavEntry()
     {
         _plugin.Views.Should().Contain(v => v.ViewId == "bindkeys");

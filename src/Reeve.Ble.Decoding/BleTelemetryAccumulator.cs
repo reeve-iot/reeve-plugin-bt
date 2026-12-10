@@ -98,7 +98,7 @@ public sealed class BleTelemetryAccumulator
         return merged;
     }
 
-    private static long LastSeen(DeviceState state)
+    private static long SeenAt(DeviceState state)
     {
         lock (state)
         {
@@ -110,7 +110,7 @@ public sealed class BleTelemetryAccumulator
     {
         foreach (var kv in _devices)
         {
-            if (now - LastSeen(kv.Value) > _idleTtl)
+            if (now - SeenAt(kv.Value) > _idleTtl)
             {
                 _devices.TryRemove(kv);
             }
@@ -126,7 +126,7 @@ public sealed class BleTelemetryAccumulator
             return;
         }
 
-        foreach (var kv in _devices.Select(kv => (kv, seen: LastSeen(kv.Value))).OrderBy(x => x.seen).Take(excess).ToList())
+        foreach (var kv in _devices.Select(kv => (kv, seen: SeenAt(kv.Value))).OrderBy(x => x.seen).Take(excess).ToList())
         {
             _devices.TryRemove(kv.kv);
         }

@@ -271,14 +271,17 @@ jobs:
           set -euo pipefail
           version="${GITHUB_REF_NAME#v}"
           pulls() {
-            token="$(curl -fsS "https://ghcr.io/token?scope=repository:$1:pull" | jq -r .token)" || return 1
+            repository="$1"
+            reference="$2"
+            token="$(curl -fsS "https://ghcr.io/token?scope=repository:$repository:pull" | jq -r .token)" || return 1
             curl -fsSI -o /dev/null \
               -H "Authorization: Bearer $token" \
               -H "Accept: application/vnd.oci.image.manifest.v1+json, application/vnd.oci.image.index.v1+json" \
-              "https://ghcr.io/v2/$1/manifests/$2"
+              "https://ghcr.io/v2/$repository/manifests/$reference"
           }
           private() {
-            echo "ghcr.io/$1 does not pull anonymously. Make the package public in the organisation's package settings, then re-run this job."
+            repository="$1"
+            echo "ghcr.io/$repository does not pull anonymously. Make the package public in the organisation's package settings, then re-run this job."
             exit 1
           }
           pulls reeve-iot/reeve-plugin-bt "$version" || private reeve-iot/reeve-plugin-bt

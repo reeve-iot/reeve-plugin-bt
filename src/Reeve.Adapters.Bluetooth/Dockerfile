@@ -47,7 +47,8 @@ RUN --mount=type=bind,source=tools/third-party-notices/os-packages.sh,target=/tm
 # build time, so every container of the image shares it and the entrypoint writes nothing under /etc. Only the
 # private bus reads it.
 RUN groupadd --system --gid 65532 reeve \
-    && useradd --system --uid 65532 --gid 65532 --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin reeve \
+    && useradd --system --uid 65532 --gid 65532 --no-create-home --home-dir /nonexistent \
+        --shell /usr/sbin/nologin reeve \
     && dbus-uuidgen --ensure=/etc/machine-id
 
 COPY src/Reeve.Adapters.Bluetooth/docker/reeve-dbus-system.conf /etc/reeve-dbus/system.conf
@@ -56,7 +57,13 @@ RUN chmod +x /usr/local/bin/reeve-bt-entrypoint.sh
 
 WORKDIR /app
 COPY --from=dotnet-build /app/publish .
-RUN printf '\n## Operating system packages\n\nThe operating system packages of this image, with their licences and the written offer for their source code, are listed in `/usr/share/doc/reeve/OS-PACKAGES.md`.\n' >> /app/THIRD-PARTY-NOTICES.md
+RUN printf '%s\n' \
+        '' \
+        '## Operating system packages' \
+        '' \
+        'The operating system packages of this image, with their licences and the written offer' \
+        'for their source code, are listed in `/usr/share/doc/reeve/OS-PACKAGES.md`.' \
+    >> /app/THIRD-PARTY-NOTICES.md
 
 # A runtime that does not set a user starts the image as reeve, which suits the host variant. The bundled BlueZ
 # stack needs the container to start as root: reeve-plugin.json declares runAsRoot, and by hand it is docker run --user 0.
