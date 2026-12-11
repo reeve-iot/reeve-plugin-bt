@@ -50,31 +50,9 @@ public class MiBeaconDecoder : IBleDecoder
         {
             var objectData = data.AsSpan(offset);
             if (isEncrypted)
-            {
-                var bindkey = _bindkeyStore.GetBindkey(advertisement.Address);
-                if (bindkey != null)
-                {
-                    try
-                    {
-                        var decrypted = Decrypt(objectData, advertisement.Address, productId, frameCounter, bindkey);
-                        ParseObjects(decrypted, telemetry, capabilities);
-                    }
-                    catch (Exception ex)
-                    {
-                        _metrics.RecordDecryptionFailure(VendorName);
-                        _logger.LogDebug(ex, "Failed to decrypt MiBeacon frame");
-                    }
-                }
-                else
-                {
-                    _metrics.RecordDecryptionFailure(VendorName);
-                    _logger.LogDebug("Encrypted MiBeacon received but no bindkey found for device");
-                }
-            }
+                ParseEncryptedObjects(advertisement.Address, objectData, productId, frameCounter, telemetry, capabilities);
             else
-            {
                 ParseObjects(objectData, telemetry, capabilities);
-            }
         }
 
         return new DeviceData(
@@ -84,6 +62,29 @@ public class MiBeaconDecoder : IBleDecoder
             Telemetry: telemetry,
             Capabilities: capabilities.Distinct().ToArray()
         );
+    }
+
+    private void ParseEncryptedObjects(string address, ReadOnlySpan<byte> objectData, ushort productId, byte frameCounter,
+        Dictionary<string, object> telemetry, List<string> capabilities)
+    {
+        var bindkey = _bindkeyStore.GetBindkey(address);
+        if (bindkey == null)
+        {
+            _metrics.RecordDecryptionFailure(VendorName);
+            _logger.LogDebug("Encrypted MiBeacon received but no bindkey found for device");
+            return;
+        }
+
+        try
+        {
+            var decrypted = Decrypt(objectData, address, productId, frameCounter, bindkey);
+            ParseObjects(decrypted, telemetry, capabilities);
+        }
+        catch (Exception ex)
+        {
+            _metrics.RecordDecryptionFailure(VendorName);
+            _logger.LogDebug(ex, "Failed to decrypt MiBeacon frame");
+        }
     }
 
     private static byte[] Decrypt(ReadOnlySpan<byte> objectData, string address, ushort productId, byte frameCounter, byte[] bindkey)

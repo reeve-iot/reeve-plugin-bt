@@ -59,6 +59,13 @@ jobs:
       - run: dotnet test ReevePluginBt.slnx -c Release --no-build --verbosity minimal ${{ matrix.arch == 'amd64' && '--collect "XPlat Code Coverage;Format=opencover"' || '' }}
       - if: ${{ success() && env.SONAR_TOKEN != '' && github.ref_type != 'tag' && matrix.arch == 'amd64' }}
         run: dotnet sonarscanner end /d:sonar.token="$SONAR_TOKEN"
+      - if: ${{ success() && env.SONAR_TOKEN != '' && github.ref_type != 'tag' && matrix.arch == 'amd64' }}
+        name: Refuse methods above the cognitive complexity limit
+        env:
+          SONAR_PROJECT: reeve-iot_reeve-plugin-bt
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          BRANCH: ${{ github.ref_name }}
+        run: .github/sonarqube/refuse-cognitive-complexity.sh
       - name: Pack Reeve.Ble.Decoding
         run: dotnet pack src/Reeve.Ble.Decoding -c Release --no-build -o "$RUNNER_TEMP/ble-decoding-nupkg"
       - name: Test the OS notices script

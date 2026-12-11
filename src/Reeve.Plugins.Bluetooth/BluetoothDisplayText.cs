@@ -27,17 +27,14 @@ internal static class BluetoothDisplayText
                 break;
 
             var category = Rune.GetUnicodeCategory(rune);
-            if (Rune.IsWhiteSpace(rune) || category is UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator)
+            if (IsSeparator(rune, category))
             {
                 pendingSpace = sb.Length > 0;
                 continue;
             }
 
-            if (category is UnicodeCategory.Control or UnicodeCategory.Format or UnicodeCategory.Surrogate
-                or UnicodeCategory.PrivateUse or UnicodeCategory.OtherNotAssigned)
-            {
+            if (IsInvisible(category))
                 continue;
-            }
 
             if (pendingSpace)
             {
@@ -53,6 +50,13 @@ internal static class BluetoothDisplayText
 
         return sb.ToString();
     }
+
+    private static bool IsSeparator(Rune rune, UnicodeCategory category) =>
+        Rune.IsWhiteSpace(rune) || category is UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator;
+
+    private static bool IsInvisible(UnicodeCategory category) =>
+        category is UnicodeCategory.Control or UnicodeCategory.Format or UnicodeCategory.Surrogate
+            or UnicodeCategory.PrivateUse or UnicodeCategory.OtherNotAssigned;
 
     public static string Markdown(string? value, int maxLength = MaxLength)
     {

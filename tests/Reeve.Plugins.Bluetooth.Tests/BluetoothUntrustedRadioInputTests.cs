@@ -119,6 +119,20 @@ public sealed class BluetoothUntrustedRadioInputTests
     }
 
     [Fact]
+    public async Task AnUnclassifiedDeviceEvictedByAFlood_DoesNotKeepItsNameWhenItReturnsAsASensor()
+    {
+        var adapterKey = new AdapterSecretEncryptor().PublicKeyHex;
+        await _plugin.IngestDiscoveredDeviceAsync(new DiscoveredDeviceMessage(Mac, "Unknown", FriendlyName: "Kitchen"));
+        for (var i = 0; i < BluetoothPlugin.MaxTrackedDevices + 10; i++)
+            await _plugin.IngestDiscoveredDeviceAsync(new DiscoveredDeviceMessage(RandomStaticAddress(i), "Unknown"));
+        _plugin.DiscoveredDevices.Should().NotContainKey(Mac);
+
+        await _plugin.IngestDeviceStateAsync(BleState.WithAdapterKey(Mac, adapterKey, ("temperature", 20.0)));
+
+        _plugin.DiscoveredDevices[Mac].FriendlyName.Should().Be(Mac);
+    }
+
+    [Fact]
     public async Task AdapterKeys_AreBounded()
     {
         var adapterKey = new AdapterSecretEncryptor().PublicKeyHex;
@@ -257,6 +271,33 @@ public sealed class BluetoothUntrustedRadioInputTests
     [InlineData(null, "")]
     public void Plain_DropsControlAndFormattingCharacters(string? input, string expected) =>
         BluetoothDisplayText.Plain(input).Should().Be(expected);
+
+    [Theory]
+    [InlineData("a\u2028b", "a b")]
+    [InlineData("a\u2029b", "a b")]
+    [InlineData("a\u00A0b", "a b")]
+    [InlineData("a\u0007b", "ab")]
+    [InlineData("a\uE000b", "ab")]
+    [InlineData("a\u0378b", "ab")]
+    [InlineData("a \u200B b", "a b")]
+    [InlineData("   ", "")]
+    [InlineData("\u202E\u200B", "")]
+    public void Plain_TreatsSeparatorsAsOneSpaceAndDropsInvisibleCodePoints(string input, string expected) =>
+        BluetoothDisplayText.Plain(input).Should().Be(expected);
+
+    [Theory]
+    [InlineData("ab cd", 2, "ab")]
+    [InlineData("ab cd", 3, "ab ")]
+    [InlineData("ab cd", 4, "ab c")]
+    [InlineData("a b", 2, "a ")]
+    [InlineData("abc", 0, "")]
+    [InlineData("\U0001F600\U0001F600\U0001F600", 2, "\U0001F600\U0001F600")]
+    public void Plain_CountsCodePointsAndTheSeparatorAgainstTheCap(string input, int maxLength, string expected) =>
+        BluetoothDisplayText.Plain(input, maxLength).Should().Be(expected);
+
+    [Fact]
+    public void Markdown_EscapesAsciiPunctuationAndSymbolsOnly() =>
+        BluetoothDisplayText.Markdown("a.b+c é€").Should().Be(@"a\.b\+c é€");
 
     [Fact]
     public void Plain_CapsTheLength() =>

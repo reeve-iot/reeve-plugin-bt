@@ -19,8 +19,6 @@ public class BTHomeDecoder : IBleDecoder
     public DeviceData Decode(BluetoothAdvertisement advertisement)
     {
         var data = advertisement.ServiceData[BTHomeServiceUuid];
-        var telemetry = new Dictionary<string, object>();
-        var capabilities = new List<string>();
 
         if (data.Length < 1) return CreateGeneric(advertisement);
 
@@ -34,28 +32,9 @@ public class BTHomeDecoder : IBleDecoder
             return CreateGeneric(advertisement);
         }
 
-        int pos = 1;
-        while (pos < data.Length)
-        {
-            byte objectId = data[pos];
-            int valueStart = pos + 1;
-            int valueLength;
-            if (objectId is TextObject or RawObject or CommandObject)
-            {
-                if (valueStart >= data.Length) break;
-                valueLength = objectId == CommandObject ? 1 + (data[valueStart] & 0x1F) : data[valueStart];
-                valueStart++;
-            }
-            else
-            {
-                valueLength = FixedLengths[objectId];
-                if (valueLength == 0) break;
-            }
-
-            if (valueStart + valueLength > data.Length) break;
-            ReadObject(objectId, data.AsSpan(valueStart, valueLength), telemetry, capabilities);
-            pos = valueStart + valueLength;
-        }
+        var telemetry = new Dictionary<string, object>();
+        var capabilities = new List<string>();
+        ReadObjects(data, telemetry, capabilities);
 
         return new DeviceData(
             Vendor: "BTHome",
@@ -64,6 +43,40 @@ public class BTHomeDecoder : IBleDecoder
             Telemetry: telemetry,
             Capabilities: capabilities.Distinct().ToArray()
         );
+    }
+
+    private static void ReadObjects(byte[] data, Dictionary<string, object> telemetry, List<string> capabilities)
+    {
+        int pos = 1;
+        while (pos < data.Length && TryFrameObject(data, pos, out var valueStart, out var valueLength))
+        {
+            ReadObject(data[pos], data.AsSpan(valueStart, valueLength), telemetry, capabilities);
+            pos = valueStart + valueLength;
+        }
+    }
+
+    private static bool TryFrameObject(byte[] data, int pos, out int valueStart, out int valueLength)
+    {
+        byte objectId = data[pos];
+        valueStart = pos + 1;
+        if (objectId is TextObject or RawObject or CommandObject)
+        {
+            if (valueStart >= data.Length)
+            {
+                valueLength = 0;
+                return false;
+            }
+
+            valueLength = objectId == CommandObject ? 1 + (data[valueStart] & 0x1F) : data[valueStart];
+            valueStart++;
+        }
+        else
+        {
+            valueLength = FixedLengths[objectId];
+            if (valueLength == 0) return false;
+        }
+
+        return valueStart + valueLength <= data.Length;
     }
 
     private static void ReadObject(byte objectId, ReadOnlySpan<byte> value, Dictionary<string, object> telemetry, List<string> capabilities)

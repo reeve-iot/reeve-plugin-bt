@@ -382,48 +382,69 @@ public sealed partial class BluetoothPlugin : IInputPlugin, IInstanceActionFlowP
 
         lock (_capacityGate)
         {
-            while (_deviceRegistry.Count >= MaxTrackedDevices)
-            {
-                KeyValuePair<string, TypedDiscoveredDevice>? oldest = null;
-                var oldestHeard = long.MaxValue;
-                foreach (var entry in _deviceRegistry)
-                {
-                    if (string.Equals(entry.Key, sourceId, StringComparison.OrdinalIgnoreCase))
-                        continue;
-
-                    var heard = _registryHeard.TryGetValue(entry.Key, out var h) ? h : 0;
-                    if (heard < oldestHeard)
-                    {
-                        oldest = entry;
-                        oldestHeard = heard;
-                    }
-                }
-
-                if (oldest is not { } victim)
-                    break;
-
-                if (!_deviceRegistry.TryRemove(victim))
-                    continue;
-
-                _registryHeard.TryRemove(victim.Key, out _);
-                if (victim.Value is not DiscoveredUnknownDevice
-                    && !string.Equals(victim.Value.FriendlyName, victim.Key, StringComparison.OrdinalIgnoreCase))
-                {
-                    if (_evictedNames.Count >= MaxTrackedDevices) _evictedNames.Clear();
-                    _evictedNames[victim.Key] = victim.Value.FriendlyName;
-                }
-            }
-
-            if (_registryHeard.Count > 2 * MaxTrackedDevices)
-            {
-                foreach (var key in _registryHeard.Keys)
-                {
-                    if (!_deviceRegistry.ContainsKey(key)) _registryHeard.TryRemove(key, out _);
-                }
-            }
+            EvictLeastRecentlyHeard(sourceId);
+            ForgetHeardTimesOfAbsentDevices();
         }
 
         return true;
+    }
+
+    private void EvictLeastRecentlyHeard(string sourceId)
+    {
+        while (_deviceRegistry.Count >= MaxTrackedDevices)
+        {
+            if (FindLeastRecentlyHeard(sourceId) is not { } victim)
+                break;
+
+            if (!_deviceRegistry.TryRemove(victim))
+                continue;
+
+            _registryHeard.TryRemove(victim.Key, out _);
+            RememberEvictedName(victim);
+        }
+    }
+
+    private KeyValuePair<string, TypedDiscoveredDevice>? FindLeastRecentlyHeard(string sourceId)
+    {
+        KeyValuePair<string, TypedDiscoveredDevice>? oldest = null;
+        var oldestHeard = long.MaxValue;
+        foreach (var entry in _deviceRegistry)
+        {
+            if (string.Equals(entry.Key, sourceId, StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            var heard = _registryHeard.TryGetValue(entry.Key, out var h) ? h : 0;
+            if (heard < oldestHeard)
+            {
+                oldest = entry;
+                oldestHeard = heard;
+            }
+        }
+
+        return oldest;
+    }
+
+    private void RememberEvictedName(KeyValuePair<string, TypedDiscoveredDevice> victim)
+    {
+        if (victim.Value is DiscoveredUnknownDevice
+            || string.Equals(victim.Value.FriendlyName, victim.Key, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        if (_evictedNames.Count >= MaxTrackedDevices) _evictedNames.Clear();
+        _evictedNames[victim.Key] = victim.Value.FriendlyName;
+    }
+
+    private void ForgetHeardTimesOfAbsentDevices()
+    {
+        if (_registryHeard.Count <= 2 * MaxTrackedDevices)
+            return;
+
+        foreach (var key in _registryHeard.Keys)
+        {
+            if (!_deviceRegistry.ContainsKey(key)) _registryHeard.TryRemove(key, out _);
+        }
     }
 
     private void MakeRoomForAdapterKey(string sourceId)
