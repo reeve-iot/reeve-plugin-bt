@@ -1,6 +1,7 @@
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
+using NSubstitute.Core;
 using Xunit;
 
 namespace Reeve.Ble.Decoding.Tests;
@@ -146,6 +147,12 @@ public class MiBeaconDecoderTests
         return (new MiBeaconDecoder(store, logger, metrics), metrics, logger);
     }
 
+    private static List<(string Message, bool HasException)> LoggedEntries(ILogger<MiBeaconDecoder> logger) =>
+        logger.ReceivedCalls()
+            .Where(c => c.GetMethodInfo().Name == nameof(ILogger.Log))
+            .Select(c => (c.GetArguments()[2]!.ToString()!, c.GetArguments()[3] is Exception))
+            .ToList();
+
     [Fact]
     public void Decode_EncryptedFrameWithoutABindkey_ReturnsNoReadingsAndCountsTheFailure()
     {
@@ -158,7 +165,7 @@ public class MiBeaconDecoderTests
         result.Telemetry.Should().BeEmpty();
         result.Capabilities.Should().BeEmpty();
         metrics.Received(1).RecordDecryptionFailure("Xiaomi");
-        logger.ReceivedCalls().Should().ContainSingle();
+        LoggedEntries(logger).Should().Equal(("Encrypted MiBeacon received but no bindkey found for device", false));
     }
 
     [Fact]
@@ -172,7 +179,7 @@ public class MiBeaconDecoderTests
         result.Telemetry.Should().BeEmpty();
         result.Capabilities.Should().BeEmpty();
         metrics.Received(1).RecordDecryptionFailure("Xiaomi");
-        logger.ReceivedCalls().Should().ContainSingle();
+        LoggedEntries(logger).Should().Equal(("Failed to decrypt MiBeacon frame", true));
     }
 
     [Fact]
