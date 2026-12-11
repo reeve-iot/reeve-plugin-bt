@@ -126,4 +126,131 @@ public class MiBeaconDecoderTests
         result.Telemetry["smoke"].Should().Be(true);
         result.Capabilities.Should().Contain("Smoke");
     }
+
+    private const string EncryptedAddress = "A4:C1:38:02:83:F4";
+
+    private static readonly byte[] EncryptedFrame =
+    [
+        0x58, 0x58, 0x5B, 0x05, 0x50, 0xF4, 0x83, 0x02, 0x38, 0xC1, 0xA4,
+        0x95, 0xEF, 0x58, 0x76, 0x3C, 0x26, 0x00, 0x00, 0x97, 0xE2, 0xAB, 0xB5
+    ];
+
+    private static (MiBeaconDecoder Decoder, IBleDecodeMetrics Metrics, ILogger<MiBeaconDecoder> Logger) DecoderWith(
+        byte[]? bindkey)
+    {
+        var store = Substitute.For<IBindkeyStore>();
+        store.GetBindkey(Arg.Any<string>()).Returns(bindkey);
+        var metrics = Substitute.For<IBleDecodeMetrics>();
+        var logger = Substitute.For<ILogger<MiBeaconDecoder>>();
+        logger.IsEnabled(Arg.Any<LogLevel>()).Returns(true);
+        return (new MiBeaconDecoder(store, logger, metrics), metrics, logger);
+    }
+
+    [Fact]
+    public void Decode_EncryptedFrameWithoutABindkey_ReturnsNoReadingsAndCountsTheFailure()
+    {
+        var (decoder, metrics, logger) = DecoderWith(null);
+
+        var result = decoder.Decode(Adv(EncryptedFrame, EncryptedAddress));
+
+        result.ProductId.Should().Be("055B");
+        result.FriendlyName.Should().Be("LYWSD03MMC");
+        result.Telemetry.Should().BeEmpty();
+        result.Capabilities.Should().BeEmpty();
+        metrics.Received(1).RecordDecryptionFailure("Xiaomi");
+        logger.ReceivedCalls().Should().ContainSingle();
+    }
+
+    [Fact]
+    public void Decode_EncryptedFrameWithAWrongBindkey_ReturnsNoReadingsAndCountsTheFailure()
+    {
+        var (decoder, metrics, logger) = DecoderWith(new byte[16]);
+
+        var result = decoder.Decode(Adv(EncryptedFrame, EncryptedAddress));
+
+        result.ProductId.Should().Be("055B");
+        result.Telemetry.Should().BeEmpty();
+        result.Capabilities.Should().BeEmpty();
+        metrics.Received(1).RecordDecryptionFailure("Xiaomi");
+        logger.ReceivedCalls().Should().ContainSingle();
+    }
+
+    [Fact]
+    public void Decode_EncryptedPayloadShorterThanTheTrailer_ReturnsNoReadingsAndCountsTheFailure()
+    {
+        var (decoder, metrics, _) = DecoderWith(new byte[16]);
+
+        var result = decoder.Decode(Adv([0x48, 0x00, 0x5B, 0x05, 0x01, 0xAA, 0xBB]));
+
+        result.Telemetry.Should().BeEmpty();
+        metrics.Received(1).RecordDecryptionFailure("Xiaomi");
+    }
+
+    [Fact]
+    public void Decode_EncryptedFrameWithTheRightBindkey_CountsNoFailure()
+    {
+        var (decoder, metrics, _) = DecoderWith(Convert.FromHexString("e9ea895fac7cca6d30532432a516f3a8"));
+
+        var result = decoder.Decode(Adv(EncryptedFrame, EncryptedAddress));
+
+        result.Telemetry["humidity"].Should().Be(46.7);
+        metrics.DidNotReceiveWithAnyArgs().RecordDecryptionFailure(default!);
+    }
+
+    [Fact]
+    public void Decode_UnencryptedFrame_DoesNotAskForABindkey()
+    {
+        _decoder.Decode(Adv([0x40, 0x20, 0x5B, 0x05, 0x01, 0x04, 0x10, 0x02, 0xFA, 0x00]));
+
+        _bindkeyStore.DidNotReceiveWithAnyArgs().GetBindkey(default!);
+    }
+
+    [Fact]
+    public void Decode_FrameWithMacAndCapabilityBytes_SkipsThemToReachTheObjects()
+    {
+        var result = _decoder.Decode(Adv(
+        [
+            0x70, 0x00, 0x5B, 0x05, 0x01,
+            0xF4, 0x83, 0x02, 0x38, 0xC1, 0xA4,
+            0x08,
+            0x04, 0x10, 0x02, 0xFA, 0x00
+        ]));
+
+        result.Telemetry["temperature"].Should().Be(25.0);
+        result.Capabilities.Should().Equal("Temperature");
+    }
+
+    [Theory]
+    [InlineData(new byte[] { 0x00, 0x00, 0x5B, 0x05, 0x01, 0x04, 0x10, 0x02, 0xFA, 0x00 })]
+    [InlineData(new byte[] { 0x40, 0x00, 0x5B, 0x05, 0x01 })]
+    [InlineData(new byte[] { 0x70, 0x00, 0x5B, 0x05, 0x01, 0xF4, 0x83, 0x02, 0x38, 0xC1, 0xA4, 0x08 })]
+    public void Decode_FrameWithoutObjectBytes_ReturnsTheProductWithoutReadings(byte[] frame)
+    {
+        var result = _decoder.Decode(Adv(frame));
+
+        result.ProductId.Should().Be("055B");
+        result.FriendlyName.Should().Be("LYWSD03MMC");
+        result.Telemetry.Should().BeEmpty();
+        result.Capabilities.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Decode_FrameShorterThanTheHeader_ReturnsTheGenericDeviceWithoutAProduct()
+    {
+        var result = _decoder.Decode(Adv([0x40, 0x20, 0x5B, 0x05]));
+
+        result.Vendor.Should().Be("Xiaomi");
+        result.ProductId.Should().BeNull();
+        result.FriendlyName.Should().Be("Mi Device");
+        result.Telemetry.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Decode_UnknownProduct_IsNamedAfterItsId()
+    {
+        var result = _decoder.Decode(Adv([0x00, 0x00, 0xCD, 0xAB, 0x01]));
+
+        result.ProductId.Should().Be("ABCD");
+        result.FriendlyName.Should().Be("Mi ABCD");
+    }
 }

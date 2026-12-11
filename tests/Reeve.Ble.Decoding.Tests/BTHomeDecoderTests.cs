@@ -132,4 +132,56 @@ public class BTHomeDecoderTests
         result.Telemetry.Should().BeEmpty();
         result.Capabilities.Should().BeEmpty();
     }
+
+    [Theory]
+    [InlineData(new byte[0])]
+    [InlineData(new byte[] { 0x20, 0x01, 0x61 })]
+    [InlineData(new byte[] { 0x60, 0x01, 0x61 })]
+    public void Decode_EmptyFrameOrVersionOtherThanTwo_ReturnsTheGenericDeviceWithoutAProduct(byte[] frame)
+    {
+        var result = _decoder.Decode(Adv(frame));
+
+        result.Vendor.Should().Be("BTHome");
+        result.ProductId.Should().BeNull();
+        result.FriendlyName.Should().Be("bthome");
+        result.Telemetry.Should().BeEmpty();
+        result.Capabilities.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Decode_V2Frame_NamesTheProductV2()
+    {
+        var result = _decoder.Decode(Adv([0x40, 0x01, 0x61]));
+
+        result.Vendor.Should().Be("BTHome");
+        result.ProductId.Should().Be("v2");
+        result.FriendlyName.Should().Be("bthome");
+    }
+
+    [Theory]
+    [InlineData(new byte[] { 0x40, 0x01, 0x5D, 0x3B })]
+    [InlineData(new byte[] { 0x40, 0x01, 0x5D, 0x54 })]
+    public void Decode_VariableLengthObjectWithoutItsLengthByte_KeepsCompleteObjects(byte[] frame)
+    {
+        var result = _decoder.Decode(Adv(frame));
+
+        result.Telemetry.Should().BeEquivalentTo(new Dictionary<string, object> { ["battery"] = 93 });
+    }
+
+    [Fact]
+    public void Decode_RawObject_IsSkippedByItsLengthByte()
+    {
+        var result = _decoder.Decode(Adv([0x40, 0x54, 0x02, 0xAA, 0xBB, 0x45, 0x11, 0x01]));
+
+        ((double)result.Telemetry["temperature"]).Should().BeApproximately(27.3, 1e-9);
+    }
+
+    [Fact]
+    public void Decode_RepeatedReading_KeepsTheLastValueAndListsTheCapabilityOnce()
+    {
+        var result = _decoder.Decode(Adv([0x40, 0x02, 0xC4, 0x09, 0x45, 0x11, 0x01]));
+
+        ((double)result.Telemetry["temperature"]).Should().BeApproximately(27.3, 1e-9);
+        result.Capabilities.Should().Equal("Temperature");
+    }
 }
