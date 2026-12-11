@@ -87,6 +87,28 @@ runners, builds the adapter image for both architectures, joins them into an OCI
 against it. Update the documentation and `CHANGELOG.md` in the same pull request when behaviour,
 configuration or the manifest changes.
 
+### Which jobs run
+
+The first CI job, `changes`, uses `dorny/paths-filter` to tell which areas a change touches, and every other job waits for it
+and runs only when its area changed:
+
+| Output | Jobs | Paths that start it |
+|---|---|---|
+| `test` | Build and test on both architectures, with the SonarQube Cloud analysis, the `Reeve.Ble.Decoding` pack and the OS notices test | `src/`, `tests/`, `tools/`, `deploy/`, `.github/`, the .NET build files, both manifests |
+| `image` | Build the adapter image on both architectures and its container tests, and pack the plugin | `src/`, `tools/`, `tests/container/`, `tests/manifest/`, `deploy/host-bluez/`, `LICENSE`, `.dockerignore`, the .NET build files, both manifests |
+
+The pack job needs the images, so both share one output. A change that touches none of the lists, such as documentation,
+`CHANGELOG.md`, `THIRD-PARTY-NOTICES.md` or `renovate.json`, runs no job.
+
+A change to `ci.yml` runs every job. So does a run started by hand and every release: the Release workflow calls `ci.yml` on
+a tag, which the workflow treats as a full run, and its `ci` job grants the `changes` job the read permissions it needs. A push
+to `main` is compared with the last green run on `main`, so an area changed by a run that was replaced or failed is tested by
+the next one; with no usable green run every job runs. A job skipped by the filter reports success, so a skipped job
+satisfies a required check.
+
+A job that starts reading a new place, such as a new folder, a root file or a file of another job's area, needs that place in
+its list in `ci.yml`. When unsure, add the path: an extra run costs minutes, a missed one lets a break through.
+
 The plugin and the adapter share a few wire literals, among them the `__adapterPubKey` and `__bleDiscovery` keys
 and the `bluetooth.radio-health` data kind. They are declared on both sides; change them together. The full list
 is in [the architecture overview](docs/architecture/README.md#wire-contracts).
