@@ -87,6 +87,11 @@ runners, builds the adapter image for both architectures, joins them into an OCI
 against it. Update the documentation and `CHANGELOG.md` in the same pull request when behaviour,
 configuration or the manifest changes.
 
+CodeRabbit reviews a pull request once, when it is opened against `main` or a `release/` branch. Later pushes are not
+reviewed automatically: comment `@coderabbitai review` to review the commits since the last review, or
+`@coderabbitai full review` to review the whole change again. Renovate's pull requests are skipped. Its settings live
+in `.coderabbit.yaml`.
+
 ### Which jobs run
 
 The first CI job, `changes`, uses `dorny/paths-filter` to tell which areas a change touches, and every other job waits for it
