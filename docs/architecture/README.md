@@ -232,7 +232,7 @@ plugin and must change together.
 
 | Key | Frame | Purpose |
 |---|---|---|
-| `__adapterPubKey` | every device state frame except the offline report | The adapter's public key, which the plugin seals bindkeys to. The key changes with every adapter process, so every frame carries the current one. A public key is not secret. |
+| `__adapterPubKey` | every device state frame except the offline report | The adapter's public key, which the plugin seals bindkeys to. The key changes with every adapter process, so every frame carries the current one. A public key is not secret. An adapter built against SDK 1.9 sends an X-Wing key (ML-KEM-768 with X25519) of 2432 hex characters and the plugin's sealed bindkey is 2360; an adapter built against SDK 1.8 or earlier, still running during an upgrade or under the Manual provider, sends a 64-character X25519 key and the plugin still seals to it (184 characters). |
 | `__bleDiscovery` | every discovery frame | The raw decoder result: capabilities, the reading keys the device sends, and advertisement details that the typed `Vendor`, `Model` and `Capabilities` fields cannot carry. |
 
 A discovery frame without `__bleDiscovery` does not classify the device; the device is classified once one of its
@@ -315,7 +315,7 @@ device, writes no storage and sends no command.
 
 The plugin observes the `Discovered`, `State` and `Snapshot` telemetry streams and the `bluetooth.radio-health`
 data kind. Its checkpoint holds the device registry and the adapter keys; it contains no secret, and bindkeys
-never travel in it. When Reeve reports a gap, the plugin marks its checkpoints incomplete until it receives a
+never travel in it. The checkpoint keeps one adapter key per device, so with X-Wing keys an entry grows from about 0.1 KB to about 2.5 KB, which is about 5 MB at the 2048 tracked devices the plugin keeps, and every state frame grows by about 2.4 KB, so the observation history holds fewer frames within the host's per-stream budget. When Reeve reports a gap, the plugin marks its checkpoints incomplete until it receives a
 complete one. An older or repeated frame never makes an adapter look offline, and an unclassified rediscovery
 never removes a device's type. Bindkey delivery happens only on the replica that holds the session.
 

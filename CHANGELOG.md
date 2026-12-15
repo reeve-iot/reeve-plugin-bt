@@ -4,6 +4,17 @@ All notable changes to this project are recorded here, following
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The plugin and the adapter image are released together
 under one `vX.Y.Z` tag.
 
+## Unreleased
+
+### Changed
+
+- Built on Reeve SDK 1.9.0 and packed with Reeve.PluginDev 1.9.0. The plugins need a Reeve host with SDK 1.9.0 support.
+  An adapter built against SDK 1.9 creates an X-Wing key pair (ML-KEM-768 with X25519): the public key in each state
+  frame's `__adapterPubKey` telemetry is 2432 hex characters and a sealed bindkey is 2360. An adapter built against
+  SDK 1.8 or earlier still sends a 64-character key and the plugin seals to it as before (184 characters). The longer
+  key makes each checkpoint entry and each state frame about 2.4 KB larger, so the observation history holds fewer
+  frames.
+
 ## [1.3.1] - 2026-12-10
 
 ### Changed

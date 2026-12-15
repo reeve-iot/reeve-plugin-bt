@@ -4,8 +4,10 @@ How to install, configure, upgrade and back up the Bluetooth LE integration.
 
 ## Requirements
 
-- A Reeve host that provides SDK 1.4.0 or a later 1.x. The plugin's floor is the `minSdkVersion` in
+- A Reeve host that provides SDK 1.9.0 or a later 1.x. The plugin's floor is the `minSdkVersion` in
   `reeve-plugin.json`. The plugin needs the permissions `storage`, `workloads.deploy` and `workloads.command`.
+  The adapter's post-quantum key makes every state frame about 2.4 KB larger and each device's checkpoint entry about
+  2.4 KB larger (about 5 MB at 2048 devices), so Reeve's observation history holds fewer frames per stream.
 - A 64-bit Linux node (`linux/amd64` or `linux/arm64`) with a working BLE radio, built in or a USB dongle (`hciconfig` lists it as an
   `hciN`).
 - One of the two variants of the plugin (see [Privileges](#privileges)):
