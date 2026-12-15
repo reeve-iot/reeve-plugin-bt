@@ -232,7 +232,7 @@ plugin and must change together.
 
 | Key | Frame | Purpose |
 |---|---|---|
-| `__adapterPubKey` | every device state frame except the offline report | The adapter's public key, which the plugin seals bindkeys to. The key changes with every adapter process, so every frame carries the current one. A public key is not secret. |
+| `__adapterPubKey` | every device state frame except the offline report | The adapter's public key, which the plugin seals bindkeys to. The key changes with every adapter process, so every frame carries the current one. A public key is not secret. It is an X-Wing key (ML-KEM-768 with X25519) of 2432 hex characters, and the sealed bindkey the plugin sends back is 2360. |
 | `__bleDiscovery` | every discovery frame | The raw decoder result: capabilities, the reading keys the device sends, and advertisement details that the typed `Vendor`, `Model` and `Capabilities` fields cannot carry. |
 
 A discovery frame without `__bleDiscovery` does not classify the device; the device is classified once one of its

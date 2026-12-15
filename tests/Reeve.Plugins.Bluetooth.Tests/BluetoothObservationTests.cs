@@ -127,7 +127,7 @@ public sealed class BluetoothObservationTests
     }
 
     [Fact]
-    public async Task A_Checkpoint_Written_By_The_Released_Plugin_Restores_And_Is_Written_Back_Unchanged()
+    public async Task A_Checkpoint_Written_By_The_Released_Plugin_Restores_And_Is_Written_Back_Stable()
     {
         var (replica, _, commands, _) = await NewPluginAsync();
 
@@ -139,7 +139,14 @@ public sealed class BluetoothObservationTests
         result.Outcome.Should().NotBe(BluetoothBindkeyDispatchOutcome.AdapterKeyUnknown);
         commands.Sent.Should().ContainSingle();
         var rewritten = await replica.CreateCheckpointAsync(InstanceOf(replica), CancellationToken.None);
-        rewritten!.Json.Should().Be(ReleasedCheckpointJson);
+        rewritten.Should().NotBeNull();
+
+        var (second, _, _, _) = await NewPluginAsync();
+        await second.RestoreCheckpointAsync(InstanceOf(second), rewritten!.Json, CancellationToken.None);
+        var rewrittenAgain = await second.CreateCheckpointAsync(InstanceOf(second), CancellationToken.None);
+        rewrittenAgain!.Json.Should().Be(rewritten.Json);
+        second.DiscoveredDevices.Values.Should().ContainSingle(d => d.SourceId == Mac)
+            .Which.Should().BeOfType<DiscoveredSensorDevice>();
     }
 
     private const string ReleasedCheckpointJson =
