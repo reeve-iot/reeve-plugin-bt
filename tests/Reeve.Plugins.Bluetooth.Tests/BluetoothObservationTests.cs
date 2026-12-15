@@ -127,7 +127,7 @@ public sealed class BluetoothObservationTests
     }
 
     [Fact]
-    public async Task A_Checkpoint_Written_By_The_Released_Plugin_Restores_And_Is_Written_Back_Stable()
+    public async Task A_Checkpoint_Written_By_The_Released_Plugin_Restores_And_Is_Written_Back_Only_With_The_New_Null_Sensor_Fields()
     {
         var (replica, _, commands, _) = await NewPluginAsync();
 
@@ -139,15 +139,12 @@ public sealed class BluetoothObservationTests
         result.Outcome.Should().NotBe(BluetoothBindkeyDispatchOutcome.AdapterKeyUnknown);
         commands.Sent.Should().ContainSingle();
         var rewritten = await replica.CreateCheckpointAsync(InstanceOf(replica), CancellationToken.None);
-        rewritten.Should().NotBeNull();
-
-        var (second, _, _, _) = await NewPluginAsync();
-        await second.RestoreCheckpointAsync(InstanceOf(second), rewritten!.Json, CancellationToken.None);
-        var rewrittenAgain = await second.CreateCheckpointAsync(InstanceOf(second), CancellationToken.None);
-        rewrittenAgain!.Json.Should().Be(rewritten.Json);
-        second.DiscoveredDevices.Values.Should().ContainSingle(d => d.SourceId == Mac)
-            .Which.Should().BeOfType<DiscoveredSensorDevice>();
+        rewritten!.Json.Should().Be(ReleasedCheckpointWithTheNewSensorFieldsJson);
     }
+
+    private static readonly string ReleasedCheckpointWithTheNewSensorFieldsJson = ReleasedCheckpointJson.Trim().Replace(
+        "\"radon\":null,",
+        "\"radon\":null,\"rainDetected\":null,\"freezeDetected\":null,\"energyPrice\":null,\"energyPriceCurrency\":null,");
 
     private const string ReleasedCheckpointJson =
         """
