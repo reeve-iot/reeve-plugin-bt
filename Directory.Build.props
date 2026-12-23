@@ -8,7 +8,7 @@
     <LangVersion>latest</LangVersion>
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
 
-    <ReeveSdkVersion>1.13.0</ReeveSdkVersion>
+    <ReeveSdkVersion>1.14.1</ReeveSdkVersion>
 
     <ReeveBleDecodingVersion>1.4.1</ReeveBleDecodingVersion>
 
