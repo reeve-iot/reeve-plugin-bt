@@ -4,6 +4,13 @@ All notable changes to this project are recorded here, following
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The plugin and the adapter image are released together
 under one `vX.Y.Z` tag.
 
+## [1.6.0] - 2026-12-23
+
+### Changed
+
+- Built on Reeve SDK 1.14.1 and packed with Reeve.PluginDev 1.14.1. The plugins need a Reeve host with SDK 1.14.1
+  support.
+
 ## [1.5.0] - 2026-12-23
 
 ### Changed

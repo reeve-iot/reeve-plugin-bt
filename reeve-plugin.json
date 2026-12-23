@@ -6,7 +6,7 @@
   "dllAssetName": "Reeve.Plugins.Bluetooth.dll",
   "sha256": "REPLACED_BY_CI",
   "capabilities": [ "input" ],
-  "minSdkVersion": "1.13.0",
+  "minSdkVersion": "1.14.1",
   "permissions": [
     { "code": "storage", "required": true },
     { "code": "workloads.deploy", "required": true },
