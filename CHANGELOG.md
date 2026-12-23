@@ -4,6 +4,18 @@ All notable changes to this project are recorded here, following
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The plugin and the adapter image are released together
 under one `vX.Y.Z` tag.
 
+## Unreleased
+
+### Changed
+
+- Built on Reeve SDK 1.13.0 and packed with Reeve.PluginDev 1.13.0. The plugins need a Reeve host with SDK 1.13.0
+  support.
+
+### Fixed
+
+- The adapter reconnects sooner after the Reeve backend it was connected to is lost. It gives up a connection attempt
+  after 5 seconds, and drops a session on which Reeve sends nothing for 60 seconds.
+
 ## [1.4.0] - 2026-12-15
 
 ### Changed
