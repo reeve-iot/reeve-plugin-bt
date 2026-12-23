@@ -36,7 +36,7 @@ plugin from, and the layer. For the host BlueZ plugin, set `BluetoothBlueZ=host`
 refuses a manifest whose type differs from the factory's:
 
 ```bash
-dotnet tool install Reeve.PluginDev --version 1.9.0 --tool-path .reeve-tools
+dotnet tool install Reeve.PluginDev --version 1.13.0 --tool-path .reeve-tools
 .reeve-tools/reeve-plugindev pack --project src/Reeve.Plugins.Bluetooth/Reeve.Plugins.Bluetooth.csproj \
   --manifest reeve-plugin.json --out pack-out --version 0.0.0-dev --unsigned
 ```
