@@ -17,6 +17,7 @@ public sealed class BluetoothScanSupervisionTests : IAsyncDisposable
 {
     private readonly Guid _instance = Guid.NewGuid();
     private readonly FakeTimeProvider _time = new();
+    private readonly TemporaryDeviceStore _devices = new();
     private readonly ScriptedAdapterClient _adapterClient = new();
     private BluetoothWorker? _worker;
 
@@ -218,6 +219,7 @@ public sealed class BluetoothScanSupervisionTests : IAsyncDisposable
             _adapterClient,
             new BleAdvertisementParser(Array.Empty<IBleDecoder>(), CreateBluetoothMetrics()),
             new InMemoryBindkeyStore(),
+            _devices.Open(),
             new AdapterSecretEncryptor(),
             transportFactory: gateway,
             timeProvider: _time);
@@ -263,6 +265,8 @@ public sealed class BluetoothScanSupervisionTests : IAsyncDisposable
             catch { }
             _worker.Dispose();
         }
+
+        _devices.Dispose();
     }
 
     private sealed class ScriptedAdapterClient : IBluetoothAdapterClient

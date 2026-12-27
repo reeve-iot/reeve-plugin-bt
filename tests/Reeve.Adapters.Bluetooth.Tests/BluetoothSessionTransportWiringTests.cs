@@ -12,8 +12,12 @@ using Reeve.Ble.Decoding;
 
 namespace Reeve.Adapters.Bluetooth.Tests;
 
-public sealed class BluetoothSessionTransportWiringTests
+public sealed class BluetoothSessionTransportWiringTests : IDisposable
 {
+    private readonly TemporaryDeviceStore _devices = new();
+
+    public void Dispose() => _devices.Dispose();
+
     [Fact]
     public void CompositionRoot_LiftsGatewayUrlEnvOverride_OntoOptions()
     {
@@ -86,7 +90,7 @@ public sealed class BluetoothSessionTransportWiringTests
         return provider.GetRequiredService<IOptions<BluetoothAdapterOptions>>().Value;
     }
 
-    private static BluetoothWorker CreateWorker(string gatewayUrl, IWorkloadClientTransportFactory? transportFactory)
+    private BluetoothWorker CreateWorker(string gatewayUrl, IWorkloadClientTransportFactory? transportFactory)
     {
         var options = Options.Create(new BluetoothAdapterOptions
         {
@@ -105,6 +109,7 @@ public sealed class BluetoothSessionTransportWiringTests
             new NoopAdapterClient(),
             new BleAdvertisementParser(Array.Empty<IBleDecoder>(), CreateMetrics()),
             new InMemoryBindkeyStore(),
+            _devices.Open(),
             new AdapterSecretEncryptor(),
             transportFactory: transportFactory,
             bleDiscoveryHook: null);

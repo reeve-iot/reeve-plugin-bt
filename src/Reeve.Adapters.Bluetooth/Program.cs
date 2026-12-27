@@ -26,6 +26,7 @@ builder.Services.AddSingleton<IAdapterSecretEncryptor, AdapterSecretEncryptor>()
 builder.Services.AddSingleton<BluetoothMetrics>();
 builder.Services.AddSingleton<IBleDecodeMetrics>(sp => sp.GetRequiredService<BluetoothMetrics>());
 builder.Services.AddSingleton<IBindkeyStore, FileBindkeyStore>();
+builder.Services.AddSingleton<FileDeviceStore>();
 builder.Services.AddSingleton<IBluetoothAdapterClient, BlueZAdapterClient>();
 builder.Services.AddSingleton<BleAdvertisementParser>();
 

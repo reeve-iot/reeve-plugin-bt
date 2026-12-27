@@ -19,6 +19,8 @@ public sealed class BluetoothSessionAdapterTests : IAsyncDisposable
     private readonly FakeBluetoothAdapterClient _adapterClient = new();
     private readonly AdapterSecretEncryptor _encryptor = new();
     private readonly InMemoryBindkeyStore _bindkeys = new();
+    private readonly TemporaryDeviceStore _devices = new();
+    private readonly ManualTimeProvider _time = new();
 
     private BluetoothWorker CreateWorker(MockWorkloadGateway gateway, IBleDecoder[]? decoders = null, BleDiscoveryHook? hook = null)
     {
@@ -40,9 +42,11 @@ public sealed class BluetoothSessionAdapterTests : IAsyncDisposable
             _adapterClient,
             new BleAdvertisementParser(decoders ?? Array.Empty<IBleDecoder>(), CreateBluetoothMetrics()),
             _bindkeys,
+            _devices.Open(),
             _encryptor,
             transportFactory: gateway,
-            bleDiscoveryHook: hook);
+            bleDiscoveryHook: hook,
+            timeProvider: _time);
         return _worker;
     }
 
@@ -145,6 +149,85 @@ public sealed class BluetoothSessionAdapterTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Adapter_ReportsABeaconAbsent_ThatWasLastHeardBeforeTheAdapterRestarted()
+    {
+        await using (var before = new MockWorkloadGateway())
+        {
+            await StartAsync(CreateWorker(before, [new IbeaconDecoder()]), before);
+            _adapterClient.RaiseAdvertisement(Beacon(Tag));
+            await AsyncWait.UntilAsync(() => States(before, Tag).Any(), "the tag is reported present");
+            await StopWorkerAsync();
+        }
+
+        await using var after = new MockWorkloadGateway();
+        await StartAsync(CreateWorker(after, [new IbeaconDecoder()]), after);
+        await AsyncWait.UntilAsync(() => after.Recorder.Snapshots().Any(s => s.Devices.Any(d => d.ExternalId == Tag)),
+            "the restarted adapter still knows the tag");
+        _time.Advance(TimeSpan.FromMinutes(61));
+
+        await AsyncWait.UntilAsync(() => States(after, Tag).Any(s => s.Telemetry["presence"].ToString() == "False"),
+            "the tag that never came back is reported absent");
+    }
+
+    [Fact]
+    public async Task Adapter_ReportsABeaconOnlyFromAStableAddress()
+    {
+        await using var gateway = new MockWorkloadGateway();
+        await StartAsync(CreateWorker(gateway, [new IbeaconDecoder()]), gateway);
+
+        _adapterClient.RaiseAdvertisement(Beacon("5A:00:00:00:00:01"), stableAddress: false);
+        _adapterClient.RaiseAdvertisement(Beacon(Tag));
+
+        await AsyncWait.UntilAsync(() => States(gateway, Tag).Any(), "the tag heard after the rotating one is reported");
+        States(gateway, "5A:00:00:00:00:01").Should().BeEmpty();
+        Discoveries(gateway, "5A:00:00:00:00:01").Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Adapter_KeepsTheNameOfASensor_ThatAlsoSendsIBeacon()
+    {
+        await using var gateway = new MockWorkloadGateway();
+        await StartAsync(CreateWorker(gateway,
+            [new MiBeaconDecoder(new InMemoryBindkeyStore(), NullLogger<MiBeaconDecoder>.Instance), new IbeaconDecoder()]), gateway);
+
+        _adapterClient.RaiseAdvertisement(AdvFe95(Tag, [0x40, 0x20, 0x5B, 0x05, 0x01, 0x04, 0x10, 0x02, 0xFA, 0x00]));
+        _adapterClient.RaiseAdvertisement(Beacon(Tag));
+
+        await AsyncWait.UntilAsync(() => Discoveries(gateway, Tag).Count == 2, "the beacon's capability is announced");
+        var announced = Discoveries(gateway, Tag);
+        announced[1].Capabilities.Should().BeEquivalentTo("Temperature", IbeaconDecoder.Capability);
+        announced[1].Vendor.Should().Be("Xiaomi").And.Be(announced[0].Vendor);
+        announced[1].FriendlyName.Should().Be(announced[0].FriendlyName);
+        announced[1].ProductId.Should().Be(announced[0].ProductId);
+    }
+
+    private const string Tag = "C0:11:22:33:44:55";
+
+    private static async Task StartAsync(BluetoothWorker worker, MockWorkloadGateway gateway)
+    {
+        await worker.StartAsync(CancellationToken.None);
+        await AsyncWait.UntilAsync(() => gateway.Recorder.Snapshots().Count > 0, "session established");
+    }
+
+    private static List<DeviceStateMessage> States(MockWorkloadGateway gateway, string address) =>
+        gateway.Recorder.FramesOfType(SessionFrameType.Data)
+            .Select(f => SessionProtocol.TryReadPayload<DeviceStateMessage>(f.Envelope).Payload)
+            .OfType<DeviceStateMessage>()
+            .Where(s => s.Telemetry is not null && s.ExternalId == address)
+            .ToList();
+
+    private static List<DiscoveredDeviceMessage> Discoveries(MockWorkloadGateway gateway, string address) =>
+        gateway.Recorder.FramesOfType(SessionFrameType.Data)
+            .Select(f => SessionProtocol.TryReadPayload<DiscoveredDeviceMessage>(f.Envelope).Payload)
+            .OfType<DiscoveredDeviceMessage>()
+            .Where(d => d.Vendor is not null && d.ExternalId == address)
+            .ToList();
+
+    private static BluetoothAdvertisement Beacon(string address) => new(address, null, -59,
+        new Dictionary<ushort, byte[]> { [0x004C] = Convert.FromHexString("0215E2C56DB5DFFB48D2B060D0F5A71096E000010002C5") },
+        new Dictionary<string, byte[]>(), DateTimeOffset.UnixEpoch);
+
+    [Fact]
     public async Task A_candidate_first_heard_before_the_handshake_is_announced_once_the_session_is_up()
     {
         var helloAck = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -215,11 +298,18 @@ public sealed class BluetoothSessionAdapterTests : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        await StopWorkerAsync();
+        _devices.Dispose();
+    }
+
+    private async Task StopWorkerAsync()
+    {
         if (_worker is not null)
         {
             try { await _worker.StopAsync(CancellationToken.None); }
             catch { }
             _worker.Dispose();
+            _worker = null;
         }
     }
 
@@ -227,7 +317,8 @@ public sealed class BluetoothSessionAdapterTests : IAsyncDisposable
     {
         public event EventHandler<BleSighting>? AdvertisementReceived;
         public event EventHandler<string>? ScanLost { add { } remove { } }
-        public void RaiseAdvertisement(BluetoothAdvertisement adv) => AdvertisementReceived?.Invoke(this, new BleSighting(adv, StableAddress: true));
+        public void RaiseAdvertisement(BluetoothAdvertisement adv, bool stableAddress = true) =>
+            AdvertisementReceived?.Invoke(this, new BleSighting(adv, stableAddress));
         public Task StartDiscoveryAsync(CancellationToken ct) => Task.CompletedTask;
         public Task StopDiscoveryAsync(CancellationToken ct) => Task.CompletedTask;
     }

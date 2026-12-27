@@ -114,6 +114,18 @@ replica that holds the adapter's session sends it when the device is next heard.
 With several backend replicas that is not guaranteed: run **Set device bindkey** again while the adapter is
 online and the device is advertising. An adapter that restarts receives every saved key by itself.
 
+### A tag that is gone stays present, or a sensor that is gone stays online
+
+The adapter reports a silent device after `OfflineTimeoutMinutes`, also when it was restarted in the meantime. It cannot
+do so while it is not running, has no session with Reeve, or restarts more often than the timeout. It has also
+forgotten the device when `devices.json` on the bindkey volume was lost or unreadable: the volume was recreated, the
+adapter moved to a node that does not have it, or the adapter was killed within 15 seconds of first hearing the
+device.
+
+Check that the adapter is running and connected, and wait for the timeout. If its log says that the list of announced
+devices cannot be read or saved, check the volume. A device the adapter has forgotten keeps its last state until it is
+heard again; remove it in Reeve if it is gone for good.
+
 ### Readings of an encrypted sensor do not decode
 
 The stored bindkey does not match the device, or no bindkey is set.
@@ -160,7 +172,8 @@ candidate.
 
 ### What happens to a device the adapter has not heard for a long time?
 
-After `ForgetAfterHours` (default 24) the adapter forgets it, and it leaves the snapshot the adapter sends on
+The adapter reports it offline after `OfflineTimeoutMinutes` (default 10), or absent if it is an iBeacon tag. After
+`ForgetAfterHours` (default 24) the adapter forgets it, and it leaves the snapshot the adapter sends on
 reconnect. Reeve keeps the device. When it is heard again, the adapter announces it afresh.
 
 ### Why does setting a bindkey need `integrations.manage`?

@@ -45,12 +45,6 @@ public static class BluetoothStateParser
         }
     }
 
-    public static SensorDevice Away(DiscoveredSensorDevice beacon)
-    {
-        ArgumentNullException.ThrowIfNull(beacon);
-        return new SensorDevice(Guid.Empty, beacon.SourceId, beacon.FriendlyName, Online: false, LastUpdateUtc: null, PresenceDetected: false);
-    }
-
     private static SensorDevice ParseSensor(
         DiscoveredSensorDevice d, Guid id, string sourceId, string friendlyName, VendorPayload p, bool online, DateTimeOffset? ts)
     {

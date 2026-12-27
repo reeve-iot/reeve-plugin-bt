@@ -237,11 +237,11 @@ precedence over `Bluetooth__GatewayUrl`, `Bluetooth__WorkloadToken` and `Bluetoo
 | `HealthPublishInterval` | `00:00:30` | How often the adapter sends a health report. |
 | `MinRssiDbm` | `-100` | Signal floor for discovered devices. |
 | `OfflineTimeoutMinutes` | `10` | Minutes of silence before a tracked device is reported offline. |
-| `ForgetAfterHours` | `24` | Hours of silence before a tracked device is forgotten and leaves the reconnect snapshot. |
-| `MaxTrackedDevices` | `512` | Most devices held at once. The least recently heard one makes room. The limit keeps the reconnect snapshot under the gateway's 1 MiB frame limit. |
+| `ForgetAfterHours` | `24` | Hours of silence before a tracked device, already reported offline, is forgotten and leaves the reconnect snapshot. |
+| `MaxTrackedDevices` | `512` | Most devices held at once. The offline device heard longest ago makes room for a new one; while every tracked device is still heard, new ones are ignored and the adapter logs a warning. The limit keeps the reconnect snapshot under the gateway's 1 MiB frame limit. |
 | `RawAdvertisementLogging` | `false` | Log each device announcement and each device going offline. |
 | `BleDiscoveryEnabled` | `true` | Publish discovery candidates for devices with a stable address. |
-| `BindkeyStorePath` | `/var/lib/reeve-bluetooth/bindkeys.dat` | Encrypted bindkey store. The master key is written beside it as `<path>.key`, so the path must be on a persistent volume. |
+| `BindkeyStorePath` | `/var/lib/reeve-bluetooth/bindkeys.dat` | Encrypted bindkey store. The master key is written beside it as `<path>.key`, so the path must be on a persistent volume. The list of announced devices is written to `devices.json` in the same directory. |
 
 ### Supported devices
 
@@ -269,10 +269,18 @@ precedence over `Bluetooth__GatewayUrl`, `Bluetooth__WorkloadToken` and `Bluetoo
   connection are not reported at all, because the adapter opens no connections.
 
 - iBeacon tags, as a sensor that reports presence. The device's `presenceDetected` is true while the tag is heard.
-  When it has been silent for `OfflineTimeoutMinutes`, the device reports `presenceDetected` false and then goes
-  offline. The proximity UUID, major, minor, the measured power and an estimated distance in metres are vendor
+  When it has been silent for `OfflineTimeoutMinutes`, the device reports `presenceDetected` false and stays
+  available. The proximity UUID, major, minor, the measured power and an estimated distance in metres are vendor
   properties of the device (`ibeacon_uuid`, `ibeacon_major`, `ibeacon_minor`, `measured_power`, `distance`). The
-  distance is estimated from the measured power and the signal strength, is rough, and is refreshed once a minute.
+  distance is estimated from the measured power and the signal strength, is rough, and is refreshed once a minute, as
+  are the other properties when the tag changes them.
+
+  Presence means that the adapter heard the tag, so it also turns false when the radio has not worked for
+  `OfflineTimeoutMinutes`; the plugin is `Degraded` then. While the adapter is not running or has no session with Reeve,
+  presence keeps its last value. After a restart the timeout starts again, so a tag that left in the meantime turns
+  absent `OfflineTimeoutMinutes` after the adapter's start, without its other properties and readings, which are not
+  saved. See [the FAQ](../faq.md#a-tag-that-is-gone-stays-present-or-a-sensor-that-is-gone-stays-online) for the
+  cases in which it does not.
 
   A tag is identified by its Bluetooth address, so only tags with a public or static address are reported; a
   beacon that rotates its address would become a new device every few minutes. Two tags that send the same UUID,
@@ -348,6 +356,9 @@ Install a version whose `minSdkVersion` your Reeve satisfies. The bindkey volume
 it.
 
 ## Backup
+
+The volume also holds `devices.json`, the list of devices the adapter has announced, with their Bluetooth addresses. It
+needs no backup.
 
 Back up the bindkey volume, `bindkeys.dat` and `bindkeys.dat.key` together. Reeve also keeps its own encrypted
 copy of each key in plugin storage and hands the keys to a fresh adapter, but until it has done so the encrypted

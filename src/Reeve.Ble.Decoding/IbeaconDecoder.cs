@@ -11,10 +11,28 @@ public class IbeaconDecoder : IBleDecoder
     public const string Capability = "IBeacon";
 
     /// <summary>The telemetry key of the estimated distance in metres. It follows the RSSI, so it changes with
-    /// nearly every frame; a host that publishes on change should not count it as one.</summary>
+    /// nearly every frame.</summary>
     public const string DistanceKey = "distance";
 
-    public string Name => "iBeacon";
+    /// <summary>The telemetry key that says the beacon was heard. The decoder only ever sets it to true; a host that
+    /// stops hearing the beacon reports false itself.</summary>
+    public const string PresenceKey = "presence";
+
+    /// <summary>The vendor every decoded iBeacon carries.</summary>
+    public const string VendorName = "iBeacon";
+
+    private const string UuidKey = "ibeacon_uuid";
+    private const string MajorKey = "ibeacon_major";
+    private const string MinorKey = "ibeacon_minor";
+    private const string MeasuredPowerKey = "measured_power";
+
+    /// <summary>The telemetry keys that describe the beacon: its identity, its measured power and its distance. A
+    /// beacon may change any of them with every frame, so a host that publishes on change should not count them as
+    /// a change.</summary>
+    public static IReadOnlySet<string> DetailKeys { get; } =
+        new HashSet<string>(StringComparer.Ordinal) { UuidKey, MajorKey, MinorKey, MeasuredPowerKey, DistanceKey };
+
+    public string Name => VendorName;
     private const ushort AppleCompanyId = 0x004C;
     private const int FrameLength = 23;
     private const double MaxDistanceMeters = 400.0;
@@ -46,11 +64,11 @@ public class IbeaconDecoder : IBleDecoder
         int minor = BinaryPrimitives.ReadUInt16BigEndian(frame.AsSpan(20, 2));
         int measuredPower = (sbyte)frame[22];
 
-        telemetry["presence"] = true;
-        telemetry["ibeacon_uuid"] = uuid.ToString();
-        telemetry["ibeacon_major"] = major;
-        telemetry["ibeacon_minor"] = minor;
-        telemetry["measured_power"] = measuredPower;
+        telemetry[PresenceKey] = true;
+        telemetry[UuidKey] = uuid.ToString();
+        telemetry[MajorKey] = major;
+        telemetry[MinorKey] = minor;
+        telemetry[MeasuredPowerKey] = measuredPower;
         if (EstimateDistanceMeters(measuredPower, advertisement.Rssi) is { } distance)
         {
             telemetry[DistanceKey] = (int)Math.Round(distance);
