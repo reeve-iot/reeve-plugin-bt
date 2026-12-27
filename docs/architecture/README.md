@@ -2,7 +2,7 @@
 
 ## Purpose
 
-The integration reads passive BLE sensor advertisements (Xiaomi MiBeacon and BTHome v2) and turns them into
+The integration reads passive BLE sensor advertisements (Xiaomi MiBeacon, BTHome v2 and SwitchBot) and turns them into
 Reeve devices. It controls nothing: a device command sent to a Bluetooth device fails instead of reporting
 success.
 
@@ -28,7 +28,7 @@ frames, which Reeve hands to it, and keeps its state in Reeve's plugin storage.
 
 | Part | Kind | Responsibility |
 |---|---|---|
-| `Reeve.Adapters.Bluetooth` | container image | Runs where the radio is. Drives its own BlueZ, or the host's, over D-Bus, tracks advertisements, decodes MiBeacon and BTHome, stores bindkeys, and talks to the gateway. Sends discovery, device state and health frames, and answers `configure` commands. |
+| `Reeve.Adapters.Bluetooth` | container image | Runs where the radio is. Drives its own BlueZ, or the host's, over D-Bus, tracks advertisements, decodes MiBeacon, BTHome and SwitchBot sensors, stores bindkeys, and talks to the gateway. Sends discovery, device state and health frames, and answers `configure` commands. |
 | `Reeve.Plugins.Bluetooth` | in-process plugin (OCI artifact) | Holds no D-Bus or BlueZ code. Turns the adapter's frames into devices, stores bindkeys through Reeve's object storage and sends them to the adapter. |
 | `deploy/usbip-attach-host.sh` | host script | Attaches a USB/IP-exported dongle on the adapter's host. |
 | `deploy/host-bluez/reeve-bluetooth.conf` | host D-Bus policy | Lets the host variant's adapter (uid 65532) call the host's `org.bluez`. |
@@ -224,6 +224,24 @@ the bindkey is sealed to, and they are how the sensor reaches the bindkey picker
 No discovery candidate is published for resolvable or non-resolvable private addresses: they change every few
 minutes and the adapter, which holds no bonding keys, cannot resolve them. An address of unknown type counts as
 stable, and a random address counts as static only when its two top bits are set.
+
+### SwitchBot sensors
+
+A SwitchBot device puts its device type in the first byte of its service data (UUID `0xFD3D`, or `0x0D00` on old
+firmware), which it sends in the scan response, and most of its readings in manufacturer data (company
+`0x0969`), which it sends in the advertisement. BlueZ's discovery scans actively and keeps both on the device
+object, so each sighting the adapter reads carries the two together. The decoder claims an advertisement only
+when the service data names a sensor it knows: the meters, the Hub 2, and the motion, contact and water leak
+sensors. An advertisement without service data is not decoded, because nothing else in it names the model.
+
+A meter that has not measured yet sends zero for both temperature and humidity; that frame yields no reading. A
+carbon dioxide value above 9999 ppm, the sensor's range, is left out. A contact sensor left open past its timeout
+is reported as open. The Hub 2 sends a light level from 1 to 21, which the decoder turns into lux with the table
+SwitchBot gave the PySwitchbot project.
+
+SwitchBot devices that are operated over a GATT connection (bots, curtains, blinds, plugs, bulbs, locks,
+humidifiers) are not claimed, so they produce no device. Reporting their state without being able to command
+them would show a switch or a cover that does nothing.
 
 ## Wire contracts
 

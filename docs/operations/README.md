@@ -251,6 +251,22 @@ precedence over `Bluetooth__GatewayUrl`, `Bluetooth__WorkloadToken` and `Bluetoo
   they do not appear in Reeve.
 - BTHome v2, unencrypted advertisements: temperature, humidity and battery. An encrypted BTHome advertisement is
   not decoded, even with a bindkey.
+- SwitchBot sensors, which need no key:
+
+  | Device | Readings |
+  |---|---|
+  | Meter, Meter Plus, Indoor/Outdoor Thermo-Hygrometer, Meter Pro | temperature, humidity, battery |
+  | Meter Pro CO2 | temperature, humidity, battery, carbon dioxide |
+  | Hub 2 | temperature, humidity, illuminance |
+  | Motion Sensor | motion, battery |
+  | Contact Sensor | contact (open, or left open past its timeout), motion, battery |
+  | Water Leak Detector | leak, tamper, battery, battery low |
+
+  A SwitchBot device names its model only in its scan response, so it appears once the radio has received one;
+  BlueZ's discovery asks for scan responses. The light level a motion or contact sensor reports (bright or dark),
+  the contact sensor's button counter and the meters' display unit are not turned into device features. Bots,
+  curtains, blinds, plugs, bulbs, locks, humidifiers and the other SwitchBot devices that are operated over a
+  connection are not reported at all, because the adapter opens no connections.
 
 Other advertisements are not tracked (see the
 [FAQ](../faq.md#why-does-a-nearby-phone-or-beacon-never-appear-as-a-device)). No device can be controlled: a

@@ -31,6 +31,7 @@ builder.Services.AddSingleton<BleAdvertisementParser>();
 
 builder.Services.AddSingleton<IBleDecoder, MiBeaconDecoder>();
 builder.Services.AddSingleton<IBleDecoder, BTHomeDecoder>();
+builder.Services.AddSingleton<IBleDecoder, SwitchBotDecoder>();
 
 builder.Services.AddSingleton<BleDiscoveryHook>();
 
