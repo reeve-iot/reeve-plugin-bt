@@ -1,7 +1,8 @@
 # Reeve Bluetooth LE
 
 Bluetooth Low Energy integration for [Reeve](https://github.com/reeve-iot/reeve). It reads passive BLE sensors
-(Xiaomi MiBeacon, BTHome v2 and SwitchBot advertisements) through a local radio and brings them into Reeve as devices.
+(Xiaomi MiBeacon, BTHome v2 and SwitchBot advertisements) and iBeacon tags through a local radio and brings them
+into Reeve as devices.
 
 The integration has two parts that are released together:
 
@@ -54,10 +55,11 @@ instance.
 - SwitchBot sensors: the meters (Meter, Meter Plus, Indoor/Outdoor Thermo-Hygrometer, Meter Pro, Meter Pro CO2),
   the Hub 2's own readings, and the motion, contact and water leak sensors. SwitchBot devices that need a
   connection to be useful (bots, curtains, plugs, locks, lights) are not reported.
+- iBeacon tags with a public or static address: presence, and an estimated distance.
 
 ## Reeve.Ble.Decoding
 
-The BLE advertisement decoders (encrypted MiBeacon, BTHome v2, SwitchBot sensors, raw GAP data and the per-address telemetry
+The BLE advertisement decoders (encrypted MiBeacon, BTHome v2, SwitchBot sensors, iBeacon, raw GAP data and the per-address telemetry
 accumulator) live in [src/Reeve.Ble.Decoding](src/Reeve.Ble.Decoding) and are published to nuget.org as
 [Reeve.Ble.Decoding](https://www.nuget.org/packages/Reeve.Ble.Decoding). The Bluetooth adapter builds against the
 project; other Reeve plugins that decode the same advertisements install the package. The library has a version

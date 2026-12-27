@@ -19,14 +19,15 @@ public class BluetoothWorker : BackgroundService, IWorkloadSessionOwner, IWorklo
     private readonly IBluetoothAdapterClient _adapterClient;
     private readonly BleAdvertisementParser _parser;
     private readonly IBindkeyStore _bindkeyStore;
+    private readonly FileDeviceStore _deviceStore;
     private readonly IAdapterSecretEncryptor _encryptor;
     private readonly string _instanceId;
     private readonly BleDiscoveryHook? _bleDiscoveryHook;
     private readonly IWorkloadClientTransportFactory? _transportFactory;
 
     private readonly BleDeviceTable _devices;
-    private readonly Channel<BluetoothAdvertisement> _advertisementChannel =
-        Channel.CreateBounded<BluetoothAdvertisement>(new BoundedChannelOptions(512)
+    private readonly Channel<BleSighting> _advertisementChannel =
+        Channel.CreateBounded<BleSighting>(new BoundedChannelOptions(512)
         {
             FullMode = BoundedChannelFullMode.DropOldest,
             SingleReader = true
@@ -35,6 +36,8 @@ public class BluetoothWorker : BackgroundService, IWorkloadSessionOwner, IWorklo
     private readonly TimeProvider _timeProvider;
     private WorkloadSessionClient? _client;
     private volatile string? _scanFault = DiscoveryStartingReason;
+    private bool _full;
+    private bool _saveFailed;
 
     internal const string DiscoveryStartingReason = "BLE discovery is starting";
     private TaskCompletionSource<string>? _scanLost;
@@ -48,6 +51,7 @@ public class BluetoothWorker : BackgroundService, IWorkloadSessionOwner, IWorklo
         IBluetoothAdapterClient adapterClient,
         BleAdvertisementParser parser,
         IBindkeyStore bindkeyStore,
+        FileDeviceStore deviceStore,
         IAdapterSecretEncryptor encryptor,
         IWorkloadClientTransportFactory? transportFactory = null,
         BleDiscoveryHook? bleDiscoveryHook = null,
@@ -59,7 +63,9 @@ public class BluetoothWorker : BackgroundService, IWorkloadSessionOwner, IWorklo
         _parser = parser;
         _timeProvider = timeProvider ?? TimeProvider.System;
         _devices = new BleDeviceTable(timeProvider, TimeSpan.FromHours(_options.ForgetAfterHours), _options.MaxTrackedDevices);
+        _devices.Restore(deviceStore.Load());
         _bindkeyStore = bindkeyStore;
+        _deviceStore = deviceStore;
         _encryptor = encryptor;
         _bleDiscoveryHook = _options.BleDiscoveryEnabled ? bleDiscoveryHook : null;
         _transportFactory = transportFactory;
@@ -244,29 +250,31 @@ public class BluetoothWorker : BackgroundService, IWorkloadSessionOwner, IWorklo
 
     private void OnAdvertisementReceived(object? sender, BleSighting sighting)
     {
-        _advertisementChannel.Writer.TryWrite(sighting.Advertisement);
+        _advertisementChannel.Writer.TryWrite(sighting);
     }
 
     private async Task ProcessAdvertisementsAsync(WorkloadSessionClient client, CancellationToken ct)
     {
         try
         {
-            await foreach (var adv in _advertisementChannel.Reader.ReadAllAsync(ct))
+            await foreach (var sighting in _advertisementChannel.Reader.ReadAllAsync(ct))
             {
+                var adv = sighting.Advertisement;
                 using var activity = ActivitySource.StartActivity("ble.adapter.parse");
                 try
                 {
                     var data = _parser.Parse(adv);
                     if (data == null) continue;
 
-                    if (_devices.Hear(adv.Address, data, BleDeviceTable.Admits(adv, data)) is not { } heard)
+                    if (_devices.Hear(adv.Address, data, BleDeviceTable.Admits(sighting, data)) is not { } heard)
                     {
                         continue;
                     }
 
                     if (heard.Announce)
                     {
-                        PublishDiscovery(client, adv, data with { Capabilities = heard.Merged.Capabilities.ToArray() }, ct);
+                        var announced = _devices.KeepSensorIdentity(adv.Address, data);
+                        PublishDiscovery(client, adv, announced with { Capabilities = heard.Merged.Capabilities.ToArray() }, ct);
                     }
 
                     if (heard.Publish)
@@ -353,7 +361,7 @@ public class BluetoothWorker : BackgroundService, IWorkloadSessionOwner, IWorklo
     private async Task PublishPeriodicallyAsync(WorkloadSessionClient client, CancellationToken stoppingToken)
     {
         var nextHealthUtc = DateTimeOffset.UtcNow;
-        var nextSweepUtc = DateTimeOffset.UtcNow;
+        long? lastSweep = null;
         var tick = _options.HealthPublishInterval < OfflineSweepInterval ? _options.HealthPublishInterval : OfflineSweepInterval;
         if (tick < TimeSpan.FromMilliseconds(25))
         {
@@ -372,10 +380,12 @@ public class BluetoothWorker : BackgroundService, IWorkloadSessionOwner, IWorklo
                     nextHealthUtc = now + _options.HealthPublishInterval;
                 }
 
-                if (now >= nextSweepUtc)
+                if (lastSweep is not { } swept || _timeProvider.GetElapsedTime(swept) >= OfflineSweepInterval)
                 {
+                    lastSweep = _timeProvider.GetTimestamp();
                     SweepOfflineDevices(client, stoppingToken);
-                    nextSweepUtc = now + OfflineSweepInterval;
+                    WarnWhenFull();
+                    SaveDevices();
                 }
 
                 await Task.Delay(tick, stoppingToken);
@@ -398,10 +408,7 @@ public class BluetoothWorker : BackgroundService, IWorkloadSessionOwner, IWorklo
 
     private void SweepOfflineDevices(WorkloadSessionClient client, CancellationToken ct)
     {
-        var now = DateTimeOffset.UtcNow;
-        var wentOffline = _devices.Sweep(
-            TimeSpan.FromMinutes(_options.OfflineTimeoutMinutes),
-            address => new DeviceStateMessage(address, new Dictionary<string, object> { { "online", false } }, Timestamp: now));
+        var wentOffline = _devices.Sweep(TimeSpan.FromMinutes(_options.OfflineTimeoutMinutes), DateTimeOffset.UtcNow);
 
         foreach (var state in wentOffline)
         {
@@ -414,11 +421,41 @@ public class BluetoothWorker : BackgroundService, IWorkloadSessionOwner, IWorklo
         }
     }
 
+    private void WarnWhenFull()
+    {
+        var refused = _devices.TakeRefused();
+        if (refused && !_full)
+        {
+            _logger.LogWarning("The adapter tracks {Limit} devices, its limit, and ignores every other one until a tracked device has gone offline. A device Reeve already knows can be among the ignored and then keeps its last state. Raise the minimum RSSI to ignore distant devices.",
+                _options.MaxTrackedDevices);
+        }
+
+        _full = refused;
+    }
+
+    private void SaveDevices()
+    {
+        if (_devices.TakeUnsaved() is not { } devices) return;
+        try
+        {
+            _deviceStore.Save(devices);
+            _saveFailed = false;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _devices.MarkUnsaved();
+            if (_saveFailed) return;
+            _saveFailed = true;
+            _logger.LogError(ex, "The list of announced devices cannot be saved; the adapter keeps trying. If the adapter restarts now, a device that is never heard again keeps its last state in Reeve.");
+        }
+    }
+
     public void OnSessionEstablished() =>
         _logger.LogInformation("Workload session established with the gateway (instance {InstanceId}).", _instanceId);
 
     public void OnSnapshotSent(SnapshotPayload snapshot)
     {
+        _devices.Connected = true;
         _logger.LogInformation("Pushed snapshot: {Devices} device(s), {States} state(s).", snapshot.Devices.Count, snapshot.States.Count);
         _bleDiscoveryHook?.ForgetAnnounced();
         if (_client is { } client) PublishRadioHealth(client);
@@ -430,8 +467,11 @@ public class BluetoothWorker : BackgroundService, IWorkloadSessionOwner, IWorklo
     public void OnSessionFaulted(Exception exception) =>
         _logger.LogWarning(exception, "Workload session ended; will reconnect.");
 
-    public void OnReconnectScheduled(int attempt, TimeSpan delay) =>
+    public void OnReconnectScheduled(int attempt, TimeSpan delay)
+    {
+        _devices.Connected = false;
         _logger.LogInformation("Reconnect scheduled (attempt {Attempt}) in {DelayMs} ms.", attempt, (int)delay.TotalMilliseconds);
+    }
 
     public void OnReauthRequested(string? reason) =>
         _logger.LogInformation("Gateway requested reauth ({Reason}); reconnecting with a freshly-read token.", reason ?? "no reason");
@@ -442,6 +482,7 @@ public class BluetoothWorker : BackgroundService, IWorkloadSessionOwner, IWorklo
     public override async Task StopAsync(CancellationToken cancellationToken)
     {
         await base.StopAsync(cancellationToken);
+        SaveDevices();
 
         _adapterClient.AdvertisementReceived -= OnAdvertisementReceived;
         _adapterClient.ScanLost -= OnScanLost;

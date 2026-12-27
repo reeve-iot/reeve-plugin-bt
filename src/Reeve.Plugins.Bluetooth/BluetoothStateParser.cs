@@ -62,7 +62,8 @@ public static class BluetoothStateParser
             ContactOpen: d.ContactOpen is { } contact ? p.GetToggle(contact.StateKey) : null,
             Co2: ReadDoubleOrNull(p, d.Co2?.StateKey),
             LeakDetected: d.LeakDetected is { } leak ? p.GetToggle(leak.StateKey) : null,
-            TamperDetected: d.TamperDetected is { } tamper ? p.GetToggle(tamper.StateKey) : null);
+            TamperDetected: d.TamperDetected is { } tamper ? p.GetToggle(tamper.StateKey) : null,
+            PresenceDetected: d.PresenceDetected is { } presence ? p.GetToggle(presence.StateKey) : null);
     }
 
     private static double? ReadDoubleOrNull(VendorPayload p, string? key) =>

@@ -2,7 +2,7 @@
 
 ## Purpose
 
-The integration reads passive BLE sensor advertisements (Xiaomi MiBeacon, BTHome v2 and SwitchBot) and turns them into
+The integration reads passive BLE sensor advertisements (Xiaomi MiBeacon, BTHome v2 and SwitchBot) and iBeacon tags and turns them into
 Reeve devices. It controls nothing: a device command sent to a Bluetooth device fails instead of reporting
 success.
 
@@ -28,7 +28,7 @@ frames, which Reeve hands to it, and keeps its state in Reeve's plugin storage.
 
 | Part | Kind | Responsibility |
 |---|---|---|
-| `Reeve.Adapters.Bluetooth` | container image | Runs where the radio is. Drives its own BlueZ, or the host's, over D-Bus, tracks advertisements, decodes MiBeacon, BTHome and SwitchBot sensors, stores bindkeys, and talks to the gateway. Sends discovery, device state and health frames, and answers `configure` commands. |
+| `Reeve.Adapters.Bluetooth` | container image | Runs where the radio is. Drives its own BlueZ, or the host's, over D-Bus, tracks advertisements, decodes MiBeacon, BTHome, SwitchBot sensors and iBeacon, stores bindkeys, and talks to the gateway. Sends discovery, device state and health frames, and answers `configure` commands. |
 | `Reeve.Plugins.Bluetooth` | in-process plugin (OCI artifact) | Holds no D-Bus or BlueZ code. Turns the adapter's frames into devices, stores bindkeys through Reeve's object storage and sends them to the adapter. |
 | `deploy/usbip-attach-host.sh` | host script | Attaches a USB/IP-exported dongle on the adapter's host. |
 | `deploy/host-bluez/reeve-bluetooth.conf` | host D-Bus policy | Lets the host variant's adapter (uid 65532) call the host's `org.bluez`. |
@@ -203,13 +203,24 @@ instead of an exception, so the caller's wait ends.
 - A device silent for 10 minutes is dropped from the tracker and from BlueZ, and BlueZ announces it afresh when it
   is heard again. The device table forgets a device silent for `ForgetAfterHours` (default 24), so a gone device
   leaves nothing in the reconnect snapshot.
-- The device table holds at most `MaxTrackedDevices` devices. The gateway closes a session whose frame exceeds
-  1 MiB, so an unbounded snapshot would keep the adapter reconnecting. Reeve removes nothing when a device leaves
-  the snapshot.
+- The device table holds at most `MaxTrackedDevices` devices, which bounds the snapshot. A new device takes the place
+  of the offline one heard longest ago. When every tracked device is still being heard, the new one is ignored and
+  the adapter logs a warning. The table remembers nothing about a device that made room, so one that comes back to a
+  full table is ignored like any other and stays offline, or absent, in Reeve until there is room.
+- Reeve removes nothing when a device leaves the table, so a device that left it unreported would keep its last state
+  for ever. A device therefore leaves the table only after it was reported offline, and only while a gateway session
+  is up: without one it stays, and the next snapshot carries its offline state.
+- The announced devices are saved as `devices.json` beside the bindkey store, at most every 15 seconds and when the
+  adapter stops. A device that is being heard is saved without its readings, so that an old one is never reported as
+  fresh. For a silent device the report of its silence is saved, which for an iBeacon holds its last readings. A restarted adapter loads them, counts their silence from its own start, and
+  so reports the ones that never come back. A list it cannot read or use is logged and starts empty.
 - Times are monotonic, so a clock step on a board without a real-time clock does not forget every device at once.
 - Most advertisements repeat the last reading with only a new RSSI or frame counter. Every advertisement counts as
   hearing the device, but a state frame goes out only when a reading changed, the device was announced, or 60 s
   passed since the last frame.
+- An iBeacon's distance estimate follows the signal strength of every frame, and some beacons put changing data in
+  major and minor. So a new distance, UUID, major, minor or measured power is by itself not a changed reading: it goes
+  out with the next frame that is sent for another reason, at the latest after 60 s.
 - Sensors that send one reading per advertisement (temperature, then humidity, then battery) are merged: the
   adapter keeps the latest value per reading and announces the device again whenever it learns a new one.
 
@@ -243,6 +254,26 @@ SwitchBot devices that are operated over a GATT connection (bots, curtains, blin
 humidifiers) are not claimed, so they produce no device. Reporting their state without being able to command
 them would show a switch or a cover that does nothing.
 
+### iBeacon tags
+
+An iBeacon frame is Apple manufacturer data (company `0x004C`) that starts with `0x02 0x15`, followed by a
+16-byte proximity UUID, a major and a minor (big-endian) and the signal strength the beacon measures at one
+metre. The decoder reports those, `presence` true, and a distance estimated from the measured power and the RSSI
+of the frame, in whole metres and capped at 400 m. A frame with a measured power or an RSSI of zero gives no
+distance. The decoder runs after the sensor decoders. A sensor that also sends iBeacon frames is one device with the
+capabilities of both, and it keeps the vendor, product and name its sensor frames gave it.
+
+The device id is the Bluetooth address, as for every other device. The adapter therefore tracks a beacon only
+when its address is public or static, the same test the discovery candidates use; a beacon on a rotating address
+is not tracked, because each new address would be a new device. Tilt hydrometers, which send temperature and
+gravity as major and minor, are not claimed.
+
+The plugin announces a beacon as a sensor with `presenceDetected` and five vendor properties. When a device with the
+beacon capability has been silent for the offline timeout, the adapter sends an ordinary state with `presence` false,
+its last readings and no distance, instead of `online` false. The device stays available in Reeve, because a state
+implies that it is, and an automation can act on the tag leaving. A sensor that also sends iBeacon frames is treated
+the same way, so its silence shows as absence and not as offline: it stays online with its last readings.
+
 ## Wire contracts
 
 Two reserved keys carry what the plugin cannot get any other way. Both are declared in the adapter and in the
@@ -250,15 +281,15 @@ plugin and must change together.
 
 | Key | Frame | Purpose |
 |---|---|---|
-| `__adapterPubKey` | every device state frame except the offline report | The adapter's public key, which the plugin seals bindkeys to. The key changes with every adapter process, so every frame carries the current one. A public key is not secret. An adapter built against SDK 1.9 sends an X-Wing key (ML-KEM-768 with X25519) of 2432 hex characters and the plugin's sealed bindkey is 2360; an adapter built against SDK 1.8 or earlier, still running during an upgrade or under the Manual provider, sends a 64-character X25519 key and the plugin still seals to it (184 characters). |
+| `__adapterPubKey` | every device state frame except the report of a silent device | The adapter's public key, which the plugin seals bindkeys to. The key changes with every adapter process, so every frame carries the current one. A public key is not secret. An adapter built against SDK 1.9 sends an X-Wing key (ML-KEM-768 with X25519) of 2432 hex characters and the plugin's sealed bindkey is 2360; an adapter built against SDK 1.8 or earlier, still running during an upgrade or under the Manual provider, sends a 64-character X25519 key and the plugin still seals to it (184 characters). |
 | `__bleDiscovery` | every discovery frame | The raw decoder result: capabilities, the reading keys the device sends, and advertisement details that the typed `Vendor`, `Model` and `Capabilities` fields cannot carry. |
 
 A discovery frame without `__bleDiscovery` does not classify the device; the device is classified once one of its
 state frames decodes to a reading.
 
 The other literals both sides share are the `configure` payload fields `externalId` and `bindkeyCiphertext`, the
-`online` state key and the `bluetooth.radio-health` data kind with its fields. The `ble-adapter` workload id is
-shared by the plugin and the manifest.
+`online` and `presence` state keys, the `IBeacon` capability and the `bluetooth.radio-health` data kind with its
+fields. The `ble-adapter` workload id is shared by the plugin and the manifest.
 
 Every device with a public or static address gets a discovery candidate with the capability `ble-candidate`,
 which Reeve routes on. Candidates are keyed on a hashed identifier: `SHA-256(MAC)` of the upper-cased MAC, first
@@ -285,7 +316,8 @@ State for a device that is not classified yet is not passed on, since Reeve keep
 knows.
 
 A state entry with `online:false` (the adapter's sweep of a silent sensor) becomes an availability report of
-false with no readings, so Reeve's offline mark stays. A new announcement never removes a reading the device
+false with no readings, so Reeve's offline mark stays: a state implies online, so the two are never sent together. A
+silent iBeacon arrives as a state with `presence:false` and is passed on like any other state. A new announcement never removes a reading the device
 announced before, because Reeve drops a capability that an announcement leaves out, and a sensor's first frame
 after a restart carries only one reading. An observed frame the plugin cannot read throws, so Reeve records a
 gap; on the replica that holds the session, an unreadable radio-health frame is dropped with a warning.
@@ -362,5 +394,5 @@ learned from the other.
   plugin maps no HTTP routes.
 - MAC addresses are personal data. The adapter logs them only at `Debug` level, and discovery candidates carry
   them hashed.
-- A gone device leaves nothing in the reconnect snapshot, and the snapshot stays under the gateway's frame limit.
+- A gone device leaves nothing in the reconnect snapshot, and `MaxTrackedDevices` bounds the snapshot.
 - The wire literals above are declared on both sides and change together.

@@ -127,6 +127,21 @@ public sealed class BluetoothObservationTests
     }
 
     [Fact]
+    public async Task A_Beacon_Restored_From_A_Checkpoint_Keeps_Its_Presence_And_Vendor_Properties()
+    {
+        var (owner, _, _, _) = await NewPluginAsync();
+        await owner.ObserveAsync(DiscoveryObservation(owner, Mac, "Keys", "IBeacon"), CancellationToken.None);
+        var checkpoint = await owner.CreateCheckpointAsync(InstanceOf(owner), CancellationToken.None);
+
+        var (replica, _, _, _) = await NewPluginAsync();
+        await replica.RestoreCheckpointAsync(InstanceOf(replica), checkpoint!.Json, CancellationToken.None);
+
+        var restored = replica.DiscoveredDevices[Mac].Should().BeOfType<DiscoveredSensorDevice>().Subject;
+        restored.PresenceDetected.Should().NotBeNull();
+        restored.UnmappedProperties!.Select(p => p.Key).Should().Contain(["ibeacon_uuid", "distance"]);
+    }
+
+    [Fact]
     public async Task A_Checkpoint_Written_By_The_Released_Plugin_Restores_And_Is_Written_Back_Only_With_The_New_Null_Sensor_Fields()
     {
         var (replica, _, commands, _) = await NewPluginAsync();

@@ -237,11 +237,11 @@ precedence over `Bluetooth__GatewayUrl`, `Bluetooth__WorkloadToken` and `Bluetoo
 | `HealthPublishInterval` | `00:00:30` | How often the adapter sends a health report. |
 | `MinRssiDbm` | `-100` | Signal floor for discovered devices. |
 | `OfflineTimeoutMinutes` | `10` | Minutes of silence before a tracked device is reported offline. |
-| `ForgetAfterHours` | `24` | Hours of silence before a tracked device is forgotten and leaves the reconnect snapshot. |
-| `MaxTrackedDevices` | `512` | Most devices held at once. The least recently heard one makes room. The limit keeps the reconnect snapshot under the gateway's 1 MiB frame limit. |
+| `ForgetAfterHours` | `24` | Hours of silence before a tracked device, already reported offline, is forgotten and leaves the reconnect snapshot. |
+| `MaxTrackedDevices` | `512` | Most devices held at once. The offline device heard longest ago makes room for a new one; while every tracked device is still heard, every other one is ignored and the adapter logs a warning (see the [FAQ](../faq.md#the-adapter-logs-that-it-ignores-devices)). The limit bounds the snapshot sent on every reconnect. The adapter watches at most 400 devices at once and the plugin holds at most 2048, so a much higher value gains little. |
 | `RawAdvertisementLogging` | `false` | Log each device announcement and each device going offline. |
 | `BleDiscoveryEnabled` | `true` | Publish discovery candidates for devices with a stable address. |
-| `BindkeyStorePath` | `/var/lib/reeve-bluetooth/bindkeys.dat` | Encrypted bindkey store. The master key is written beside it as `<path>.key`, so the path must be on a persistent volume. |
+| `BindkeyStorePath` | `/var/lib/reeve-bluetooth/bindkeys.dat` | Encrypted bindkey store. The master key is written beside it as `<path>.key`, so the path must be on a persistent volume. The list of announced devices is written to `devices.json` in the same directory. |
 
 ### Supported devices
 
@@ -267,6 +267,30 @@ precedence over `Bluetooth__GatewayUrl`, `Bluetooth__WorkloadToken` and `Bluetoo
   the contact sensor's button counter and the meters' display unit are not turned into device features. Bots,
   curtains, blinds, plugs, bulbs, locks, humidifiers and the other SwitchBot devices that are operated over a
   connection are not reported at all, because the adapter opens no connections.
+
+- iBeacon tags, as a sensor that reports presence. The device's `presenceDetected` is true while the tag is heard.
+  When it has been silent for `OfflineTimeoutMinutes`, the device reports `presenceDetected` false and stays
+  available. The proximity UUID, major, minor, the measured power and an estimated distance in metres are vendor
+  properties of the device (`ibeacon_uuid`, `ibeacon_major`, `ibeacon_minor`, `measured_power`, `distance`). The
+  distance is estimated from the measured power and the signal strength, is rough, and is refreshed once a minute, as
+  are the other properties when the tag changes them.
+
+  A sensor that also sends iBeacon frames reports presence too, and then never goes offline: when it falls silent it
+  stays online with `presenceDetected` false and its last readings, so an old temperature looks current. Check
+  `presenceDetected` before relying on the readings of such a sensor.
+
+  Presence means that the adapter heard the tag, so every tag turns absent when the radio has not worked for
+  `OfflineTimeoutMinutes`; the plugin is `Degraded` then. While the adapter is not running or has no session with Reeve,
+  presence keeps its last value. After a restart the timeout starts again, so a tag that left in the meantime turns
+  absent `OfflineTimeoutMinutes` after the adapter's start, without its other properties and readings, which are not
+  saved. See [the FAQ](../faq.md#a-tag-that-is-gone-stays-present-or-a-sensor-that-is-gone-stays-online) for the
+  cases in which it does not.
+
+  A tag is identified by its Bluetooth address, so only tags with a public or static address are reported; a
+  beacon that rotates its address would become a new device every few minutes. Two tags that send the same UUID,
+  major and minor from different addresses are two devices. Every such beacon in range is reported, named or
+  not, including a neighbour's. Tilt hydrometers, which send measurements in place of major and minor, are not
+  reported.
 
 Other advertisements are not tracked (see the
 [FAQ](../faq.md#why-does-a-nearby-phone-or-beacon-never-appear-as-a-device)). No device can be controlled: a
@@ -336,6 +360,9 @@ Install a version whose `minSdkVersion` your Reeve satisfies. The bindkey volume
 it.
 
 ## Backup
+
+The volume also holds `devices.json`, the list of devices the adapter has announced, with their Bluetooth addresses. It
+needs no backup.
 
 Back up the bindkey volume, `bindkeys.dat` and `bindkeys.dat.key` together. Reeve also keeps its own encrypted
 copy of each key in plugin storage and hands the keys to a fresh adapter, but until it has done so the encrypted

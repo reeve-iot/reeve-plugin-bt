@@ -13,6 +13,22 @@ under one `vX.Y.Z` tag.
   contact and water leak sensors. They need no key. SwitchBot devices that are operated over a connection are not
   reported.
 - Sensors can report carbon dioxide, motion, contact, leak, tamper and battery low.
+- iBeacon tags with a public or static address appear as sensors that report presence, with the proximity UUID,
+  major, minor, measured power and an estimated distance as vendor properties. A tag that has gone silent reports
+  that it is not present.
+
+### Changed
+
+- When the adapter tracks its limit of 512 devices and all of them are still being heard, it ignores every other
+  device and logs a warning, instead of dropping a tracked device.
+
+### Fixed
+
+- A device that fell silent around a restart of the adapter no longer stays online in Reeve for ever. The adapter
+  saves the list of announced devices beside the bindkeys and reports the ones it does not hear again. Devices
+  announced by an earlier version are covered once this version has heard them.
+- A device is no longer forgotten before Reeve was told that it is offline, which could happen when the adapter
+  tracked its limit of devices or had no connection to Reeve.
 
 ## [1.6.0] - 2026-12-23
 

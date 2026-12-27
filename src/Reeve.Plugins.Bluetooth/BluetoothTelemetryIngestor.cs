@@ -69,6 +69,8 @@ public sealed partial class BluetoothPlugin
                 LeakDetected = device.LeakDetected ?? earlier.LeakDetected,
                 TamperDetected = device.TamperDetected ?? earlier.TamperDetected,
                 BatteryLow = device.BatteryLow ?? earlier.BatteryLow,
+                PresenceDetected = device.PresenceDetected ?? earlier.PresenceDetected,
+                UnmappedProperties = device.UnmappedProperties ?? earlier.UnmappedProperties,
             }
             : device;
 
@@ -132,7 +134,19 @@ public sealed partial class BluetoothPlugin
         ("leak", "Leak", true),
         ("tamper", "Tamper", true),
         ("battery_low", "BatteryLow", true),
+        ("presence", "IBeacon", true),
     };
+
+    private const string NumberValue = "number";
+
+    private static readonly DiscoveredUnmappedProperty[] BeaconProperties =
+    [
+        new("ibeacon_uuid", "Proximity UUID", false, "string"),
+        new("ibeacon_major", "Major", false, NumberValue),
+        new("ibeacon_minor", "Minor", false, NumberValue),
+        new("measured_power", "Measured power", false, NumberValue, Unit: "dBm"),
+        new("distance", "Estimated distance", false, NumberValue, Unit: "m"),
+    ];
 
     private async Task TryUpgradeUnknownDeviceFromStateAsync(string externalId, string stateJson, CancellationToken ct)
     {
@@ -246,7 +260,9 @@ public sealed partial class BluetoothPlugin
             ContactOpen: Toggle("Contact", "contact", "Contact"),
             Co2: Numeric("Co2", "co2", "Carbon dioxide", "ppm"),
             LeakDetected: Toggle("Leak", "leak", "Leak"),
-            TamperDetected: Toggle("Tamper", "tamper", "Tamper"));
+            TamperDetected: Toggle("Tamper", "tamper", "Tamper"),
+            PresenceDetected: Toggle("IBeacon", "presence", "Present"),
+            UnmappedProperties: Has("IBeacon") ? BeaconProperties : null);
 
         return HasReading(sensor) ? sensor : null;
     }
@@ -255,7 +271,7 @@ public sealed partial class BluetoothPlugin
         sensor.Temperature is not null || sensor.Humidity is not null || sensor.Illuminance is not null
         || sensor.BatteryLevel is not null || sensor.Co2 is not null || sensor.MotionDetected is not null
         || sensor.ContactOpen is not null || sensor.LeakDetected is not null || sensor.TamperDetected is not null
-        || sensor.BatteryLow is not null;
+        || sensor.BatteryLow is not null || sensor.PresenceDetected is not null;
 
     private static string[]? TryReadBleDiscoveryCapabilities(DiscoveredDeviceMessage message)
     {

@@ -242,6 +242,7 @@ public sealed class SessionConformanceScenario : IAsyncLifetime
     private static readonly TimeSpan StepTimeout = TimeSpan.FromSeconds(20);
 
     private readonly FakeBluetoothAdapterClient _radio = new();
+    private readonly DirectoryInfo _storage = Directory.CreateTempSubdirectory("reeve-bt-");
     private readonly AdapterSecretEncryptor _encryptor = new();
     private readonly MockWorkloadGateway _gateway = new();
 
@@ -275,7 +276,8 @@ public sealed class SessionConformanceScenario : IAsyncLifetime
             AppVersion = AppVersion,
             HealthPublishInterval = HealthPublishInterval,
             OfflineTimeoutMinutes = 60,
-            BleDiscoveryEnabled = false
+            BleDiscoveryEnabled = false,
+            BindkeyStorePath = Path.Combine(_storage.FullName, "bindkeys.dat")
         });
 
         var metrics = CreateBluetoothMetrics();
@@ -288,6 +290,7 @@ public sealed class SessionConformanceScenario : IAsyncLifetime
                 [new MiBeaconDecoder(new InMemoryBindkeyStore(), NullLogger<MiBeaconDecoder>.Instance, metrics)],
                 metrics),
             new InMemoryBindkeyStore(),
+            new FileDeviceStore(options, NullLogger<FileDeviceStore>.Instance),
             _encryptor,
             transportFactory: _gateway,
             bleDiscoveryHook: null);
@@ -341,6 +344,7 @@ public sealed class SessionConformanceScenario : IAsyncLifetime
         }
 
         _worker.Dispose();
+        _storage.Delete(recursive: true);
         await _gateway.DisposeAsync();
     }
 
