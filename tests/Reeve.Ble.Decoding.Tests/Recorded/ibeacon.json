@@ -1,0 +1,11 @@
+[
+ {"name": "BlueCharm_177999", "rssi": -60, "manufacturerData": {"76": "0215426c7565436861726d426561636f6e730efe1355c5"}, "beacon": {"uuid": "426c7565-4368-6172-6d42-6561636f6e73", "major": 3838, "minor": 4949, "power": -59, "distance": 1}},
+ {"name": "not", "rssi": -60, "manufacturerData": {"21": "0215426c7565436861726d426561636f6e730efe1355c5"}, "beacon": null},
+ {"name": "not", "rssi": -60, "manufacturerData": {"76": "1015426c7565436861726d426561636f6e730efe1355c5"}, "beacon": null},
+ {"name": "not", "rssi": -60, "manufacturerData": {"76": "0215426c7565436861726d426561636f6e73"}, "beacon": null},
+ {"name": "tilt", "rssi": -60, "manufacturerData": {"76": "0215a495bb70c5b14b44b5121370f02d74de005806c8c5"}, "beacon": null},
+ {"name": "not", "rssi": -60, "manufacturerData": {"76": "0215426c7565436861726d426561636f6e730efe135500"}, "beacon": {"uuid": "426c7565-4368-6172-6d42-6561636f6e73", "major": 3838, "minor": 4949, "power": 0, "distance": null}},
+ {"name": "S6da7c9389bd5452cC", "rssi": -60, "manufacturerData": {"76": "021574278bdab64445208f0c720eaf05993500005b24c5"}, "beacon": {"uuid": "74278bda-b644-4520-8f0c-720eaf059935", "major": 0, "minor": 23332, "power": -59, "distance": 1}},
+ {"name": "SISAHAPPYPERSONINC", "rssi": -60, "manufacturerData": {"76": "021574278bdab64445208f0c720eaf05993500005b24c5"}, "beacon": {"uuid": "74278bda-b644-4520-8f0c-720eaf059935", "major": 0, "minor": 23332, "power": -59, "distance": 1}},
+ {"name": "gvh423", "rssi": -60, "manufacturerData": {"76": "021574278bdab64445208f0c720eaf05993500005b24c5"}, "beacon": {"uuid": "74278bda-b644-4520-8f0c-720eaf059935", "major": 0, "minor": 23332, "power": -59, "distance": 1}}
+]

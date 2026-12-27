@@ -13,6 +13,9 @@ under one `vX.Y.Z` tag.
   contact and water leak sensors. They need no key. SwitchBot devices that are operated over a connection are not
   reported.
 - Sensors can report carbon dioxide, motion, contact, leak, tamper and battery low.
+- iBeacon tags with a public or static address appear as sensors that report presence, with the proximity UUID,
+  major, minor, measured power and an estimated distance as vendor properties. A tag that has gone silent reports
+  that it is not present before it goes offline.
 
 ## [1.6.0] - 2026-12-23
 

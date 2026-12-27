@@ -69,6 +69,8 @@ public sealed partial class BluetoothPlugin
                 LeakDetected = device.LeakDetected ?? earlier.LeakDetected,
                 TamperDetected = device.TamperDetected ?? earlier.TamperDetected,
                 BatteryLow = device.BatteryLow ?? earlier.BatteryLow,
+                PresenceDetected = device.PresenceDetected ?? earlier.PresenceDetected,
+                UnmappedProperties = device.UnmappedProperties ?? earlier.UnmappedProperties,
             }
             : device;
 
@@ -84,6 +86,12 @@ public sealed partial class BluetoothPlugin
 
         if (ReportsOffline(stateJson))
         {
+            if (discovered is DiscoveredSensorDevice { PresenceDetected: not null } beacon)
+            {
+                await _hostServices.DeviceEvents.DeviceStateChangedAsync(externalId, BluetoothStateParser.Away(beacon), AwayStateJson, ct)
+                    .ConfigureAwait(false);
+            }
+
             await _hostServices.DeviceEvents.DeviceAvailabilityChangedAsync(externalId, false, ct).ConfigureAwait(false);
             return;
         }
@@ -120,19 +128,31 @@ public sealed partial class BluetoothPlugin
             && online.ValueKind == JsonValueKind.False;
     }
 
-    private static readonly (string StateKey, string Capability, bool Toggle)[] SensorStateKeyToCapability =
+    private const string AwayStateJson = "{\"presence\":false}";
+
+    private static readonly (string StateKey, string Capability, JsonValueKind Kind)[] SensorStateKeyToCapability =
     {
-        ("temperature", "Temperature", false),
-        ("humidity", "Humidity", false),
-        ("illuminance", "Illuminance", false),
-        ("battery", "Battery", false),
-        ("co2", "Co2", false),
-        ("motion", "Motion", true),
-        ("contact", "Contact", true),
-        ("leak", "Leak", true),
-        ("tamper", "Tamper", true),
-        ("battery_low", "BatteryLow", true),
+        ("temperature", "Temperature", JsonValueKind.Number),
+        ("humidity", "Humidity", JsonValueKind.Number),
+        ("illuminance", "Illuminance", JsonValueKind.Number),
+        ("battery", "Battery", JsonValueKind.Number),
+        ("co2", "Co2", JsonValueKind.Number),
+        ("motion", "Motion", JsonValueKind.True),
+        ("contact", "Contact", JsonValueKind.True),
+        ("leak", "Leak", JsonValueKind.True),
+        ("tamper", "Tamper", JsonValueKind.True),
+        ("battery_low", "BatteryLow", JsonValueKind.True),
+        ("ibeacon_uuid", "IBeacon", JsonValueKind.String),
     };
+
+    private static readonly DiscoveredUnmappedProperty[] BeaconProperties =
+    [
+        new("ibeacon_uuid", "Proximity UUID", false, "string"),
+        new("ibeacon_major", "Major", false, "number"),
+        new("ibeacon_minor", "Minor", false, "number"),
+        new("measured_power", "Measured power", false, "number", Unit: "dBm"),
+        new("distance", "Estimated distance", false, "number", Unit: "m"),
+    ];
 
     private async Task TryUpgradeUnknownDeviceFromStateAsync(string externalId, string stateJson, CancellationToken ct)
     {
@@ -188,9 +208,9 @@ public sealed partial class BluetoothPlugin
             }
 
             var caps = new List<string>(SensorStateKeyToCapability.Length);
-            foreach (var (stateKey, capability, toggle) in SensorStateKeyToCapability)
+            foreach (var (stateKey, capability, kind) in SensorStateKeyToCapability)
             {
-                if (doc.RootElement.TryGetProperty(stateKey, out var v) && IsReading(v, toggle))
+                if (doc.RootElement.TryGetProperty(stateKey, out var v) && IsReading(v, kind))
                 {
                     caps.Add(capability);
                 }
@@ -204,9 +224,9 @@ public sealed partial class BluetoothPlugin
         }
     }
 
-    private static bool IsReading(JsonElement value, bool toggle) => toggle
+    private static bool IsReading(JsonElement value, JsonValueKind kind) => kind == JsonValueKind.True
         ? value.ValueKind is JsonValueKind.True or JsonValueKind.False
-        : value.ValueKind == JsonValueKind.Number;
+        : value.ValueKind == kind;
 
     private static TypedDiscoveredDevice BuildDiscoveredDevice(DiscoveredDeviceMessage message)
     {
@@ -246,7 +266,9 @@ public sealed partial class BluetoothPlugin
             ContactOpen: Toggle("Contact", "contact", "Contact"),
             Co2: Numeric("Co2", "co2", "Carbon dioxide", "ppm"),
             LeakDetected: Toggle("Leak", "leak", "Leak"),
-            TamperDetected: Toggle("Tamper", "tamper", "Tamper"));
+            TamperDetected: Toggle("Tamper", "tamper", "Tamper"),
+            PresenceDetected: Toggle("IBeacon", "presence", "Present"),
+            UnmappedProperties: Has("IBeacon") ? BeaconProperties : null);
 
         return HasReading(sensor) ? sensor : null;
     }
@@ -255,7 +277,7 @@ public sealed partial class BluetoothPlugin
         sensor.Temperature is not null || sensor.Humidity is not null || sensor.Illuminance is not null
         || sensor.BatteryLevel is not null || sensor.Co2 is not null || sensor.MotionDetected is not null
         || sensor.ContactOpen is not null || sensor.LeakDetected is not null || sensor.TamperDetected is not null
-        || sensor.BatteryLow is not null;
+        || sensor.BatteryLow is not null || sensor.PresenceDetected is not null;
 
     private static string[]? TryReadBleDiscoveryCapabilities(DiscoveredDeviceMessage message)
     {

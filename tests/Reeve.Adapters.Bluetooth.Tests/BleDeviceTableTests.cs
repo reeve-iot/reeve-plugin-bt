@@ -18,13 +18,13 @@ public class BleDeviceTableTests
     public BleDeviceTableTests()
     {
         _parser = new BleAdvertisementParser(
-            [new MiBeaconDecoder(_bindkeys, NullLogger<MiBeaconDecoder>.Instance)]);
+            [new MiBeaconDecoder(_bindkeys, NullLogger<MiBeaconDecoder>.Instance), new IBeaconDecoder()]);
     }
 
-    private BleDeviceTable.Heard? Hear(BleDeviceTable table, BluetoothAdvertisement adv)
+    private BleDeviceTable.Heard? Hear(BleDeviceTable table, BluetoothAdvertisement adv, bool stableAddress = true)
     {
         var data = _parser.Parse(adv)!;
-        return table.Hear(adv.Address, data, BleDeviceTable.Admits(adv, data));
+        return table.Hear(adv.Address, data, BleDeviceTable.Admits(new BleSighting(adv, stableAddress), data));
     }
 
     [Fact]
@@ -217,6 +217,80 @@ public class BleDeviceTableTests
 
         changed!.Value.Publish.Should().BeTrue();
     }
+
+    [Fact]
+    public void Beacon_OnAStableAddress_IsAdmitted()
+    {
+        var table = new BleDeviceTable(_time);
+
+        var heard = Hear(table, Beacon(Tag, rssi: -59));
+
+        heard!.Value.Announce.Should().BeTrue();
+        heard.Value.Merged.Telemetry["ibeacon_major"].Should().Be(1);
+    }
+
+    [Fact]
+    public void Beacon_OnARotatingAddress_LeavesNoState()
+    {
+        var table = new BleDeviceTable(_time);
+
+        for (var i = 0; i < 100; i++)
+        {
+            Hear(table, Beacon(RotatingAddress(i), rssi: -59), stableAddress: false).Should().BeNull();
+        }
+
+        table.Count.Should().Be(0);
+    }
+
+    [Fact]
+    public void Sensor_OnARotatingAddress_IsStillAdmitted()
+    {
+        var table = new BleDeviceTable(_time);
+
+        Hear(table, Temperature(Sensor, counter: 1), stableAddress: false).Should().NotBeNull();
+    }
+
+    [Fact]
+    public void Beacon_WhoseDistanceEstimateMoves_IsPublishedOnTheRepublishIntervalWithTheLatestEstimate()
+    {
+        var table = new BleDeviceTable(_time, unchangedRepublishAfter: TimeSpan.FromSeconds(60));
+
+        var first = Hear(table, Beacon(Tag, rssi: -59));
+        var moved = Hear(table, Beacon(Tag, rssi: -75));
+        _time.Advance(TimeSpan.FromSeconds(60));
+        var afterInterval = Hear(table, Beacon(Tag, rssi: -100));
+
+        first!.Value.Merged.Telemetry["distance"].Should().Be(1);
+        moved!.Value.Merged.Telemetry["distance"].Should().Be(6);
+        moved.Value.Publish.Should().BeFalse("the estimate follows the signal strength of every frame");
+        afterInterval!.Value.Publish.Should().BeTrue();
+        afterInterval.Value.Merged.Telemetry["distance"].Should().Be(53);
+    }
+
+    [Fact]
+    public void Beacon_ThatChangesItsIdentity_IsPublishedAtOnce()
+    {
+        var table = new BleDeviceTable(_time, unchangedRepublishAfter: TimeSpan.FromSeconds(60));
+
+        Hear(table, Beacon(Tag, rssi: -59));
+        var changed = Hear(table, Beacon(Tag, rssi: -59, minor: 7));
+
+        changed!.Value.Publish.Should().BeTrue();
+    }
+
+    private const string Tag = "C0:11:22:33:44:55";
+
+    private static BluetoothAdvertisement Beacon(string address, short rssi, byte minor = 2) => new(
+        address, "Tag", rssi,
+        new Dictionary<ushort, byte[]>
+        {
+            [0x004C] =
+            [
+                0x02, 0x15, 0xE2, 0xC5, 0x6D, 0xB5, 0xDF, 0xFB, 0x48, 0xD2, 0xB0, 0x60, 0xD0, 0xF5, 0xA7, 0x10, 0x96, 0xE0,
+                0x00, 0x01, 0x00, minor, 0xC5
+            ]
+        },
+        new Dictionary<string, byte[]>(), DateTimeOffset.UnixEpoch);
 
     private static BluetoothAdvertisement Temperature(string address, byte counter) =>
         MiBeacon(address, [0x40, 0x20, 0x5B, 0x05, counter, 0x04, 0x10, 0x02, 0xFA, 0x00]);

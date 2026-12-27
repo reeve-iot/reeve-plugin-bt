@@ -268,6 +268,18 @@ precedence over `Bluetooth__GatewayUrl`, `Bluetooth__WorkloadToken` and `Bluetoo
   curtains, blinds, plugs, bulbs, locks, humidifiers and the other SwitchBot devices that are operated over a
   connection are not reported at all, because the adapter opens no connections.
 
+- iBeacon tags, as a sensor that reports presence. The device's `presenceDetected` is true while the tag is heard.
+  When it has been silent for `OfflineTimeoutMinutes`, the device reports `presenceDetected` false and then goes
+  offline. The proximity UUID, major, minor, the measured power and an estimated distance in metres are vendor
+  properties of the device (`ibeacon_uuid`, `ibeacon_major`, `ibeacon_minor`, `measured_power`, `distance`). The
+  distance is estimated from the measured power and the signal strength, is rough, and is refreshed once a minute.
+
+  A tag is identified by its Bluetooth address, so only tags with a public or static address are reported; a
+  beacon that rotates its address would become a new device every few minutes. Two tags that send the same UUID,
+  major and minor from different addresses are two devices. Every such beacon in range is reported, named or
+  not, including a neighbour's. Tilt hydrometers, which send measurements in place of major and minor, are not
+  reported.
+
 Other advertisements are not tracked (see the
 [FAQ](../faq.md#why-does-a-nearby-phone-or-beacon-never-appear-as-a-device)). No device can be controlled: a
 device command sent to a Bluetooth device fails.

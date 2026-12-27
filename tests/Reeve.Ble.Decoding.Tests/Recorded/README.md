@@ -17,12 +17,17 @@ The file was written by running PySwitchbot's test suite with its `parse_adverti
 each call. Frames that a test builds with a missing payload (`None`) are left out, because a radio cannot
 deliver them.
 
-The frames come from PySwitchbot, which is under the MIT licence:
+`ibeacon.json` holds the advertisements in the tests of [ibeacon-ble](https://github.com/Bluetooth-Devices/ibeacon-ble)
+1.2.0, the parser Home Assistant's `ibeacon` integration uses, with what that parser returned for each: `beacon`
+is `null` when it refused the frame. `IBeaconDecoderTests` compares `IBeaconDecoder` with it.
+
+The frames come from PySwitchbot and ibeacon-ble, which are both under the MIT licence:
 
 ```
 MIT License
 
 Copyright (c) 2018 Daniel Høyer Iversen
+Copyright (c) 2022 J. Nick Koston
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

@@ -142,7 +142,8 @@ so readings decode from the first advertisement after a restart.
 ### Why does a nearby phone or beacon never appear as a device?
 
 The adapter tracks a device only once one of its advertisements decodes to a reading, or is an encrypted
-MiBeacon frame waiting for its bindkey. Phones, wearables and most beacons are neither. A beacon with a public or
+MiBeacon frame waiting for its bindkey. Phones and wearables are neither, and they rotate their address. An
+iBeacon tag is tracked only when its address is public or static. Any other device with a public or
 static address still shows up as a discovery candidate.
 
 ### Why does my SwitchBot bot, curtain, plug or lock not appear?

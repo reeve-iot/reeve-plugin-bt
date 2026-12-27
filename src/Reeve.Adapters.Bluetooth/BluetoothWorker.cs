@@ -25,8 +25,8 @@ public class BluetoothWorker : BackgroundService, IWorkloadSessionOwner, IWorklo
     private readonly IWorkloadClientTransportFactory? _transportFactory;
 
     private readonly BleDeviceTable _devices;
-    private readonly Channel<BluetoothAdvertisement> _advertisementChannel =
-        Channel.CreateBounded<BluetoothAdvertisement>(new BoundedChannelOptions(512)
+    private readonly Channel<BleSighting> _advertisementChannel =
+        Channel.CreateBounded<BleSighting>(new BoundedChannelOptions(512)
         {
             FullMode = BoundedChannelFullMode.DropOldest,
             SingleReader = true
@@ -244,22 +244,23 @@ public class BluetoothWorker : BackgroundService, IWorkloadSessionOwner, IWorklo
 
     private void OnAdvertisementReceived(object? sender, BleSighting sighting)
     {
-        _advertisementChannel.Writer.TryWrite(sighting.Advertisement);
+        _advertisementChannel.Writer.TryWrite(sighting);
     }
 
     private async Task ProcessAdvertisementsAsync(WorkloadSessionClient client, CancellationToken ct)
     {
         try
         {
-            await foreach (var adv in _advertisementChannel.Reader.ReadAllAsync(ct))
+            await foreach (var sighting in _advertisementChannel.Reader.ReadAllAsync(ct))
             {
+                var adv = sighting.Advertisement;
                 using var activity = ActivitySource.StartActivity("ble.adapter.parse");
                 try
                 {
                     var data = _parser.Parse(adv);
                     if (data == null) continue;
 
-                    if (_devices.Hear(adv.Address, data, BleDeviceTable.Admits(adv, data)) is not { } heard)
+                    if (_devices.Hear(adv.Address, data, BleDeviceTable.Admits(sighting, data)) is not { } heard)
                     {
                         continue;
                     }

@@ -48,8 +48,11 @@ internal sealed class BleDeviceTable
         get { lock (_gate) return _entries.Count; }
     }
 
-    public static bool Admits(BluetoothAdvertisement adv, DeviceData data) =>
-        data.Capabilities.Length > 0 || IsEncryptedMiBeaconSensor(adv);
+    public static bool Admits(BleSighting sighting, DeviceData data) =>
+        (data.Capabilities.Length > 0 && (sighting.StableAddress || !IsBeacon(data)))
+        || IsEncryptedMiBeaconSensor(sighting.Advertisement);
+
+    private static bool IsBeacon(DeviceData data) => data.Capabilities.Contains(IBeaconDecoder.Capability);
 
     private static bool IsEncryptedMiBeaconSensor(BluetoothAdvertisement adv)
     {
@@ -109,7 +112,8 @@ internal sealed class BleDeviceTable
         if (a.Count != b.Count) return false;
         foreach (var (key, value) in a)
         {
-            if (!b.TryGetValue(key, out var other) || !Equals(value, other)) return false;
+            if (!b.TryGetValue(key, out var other)) return false;
+            if (key != IBeaconDecoder.DistanceKey && !Equals(value, other)) return false;
         }
 
         return true;

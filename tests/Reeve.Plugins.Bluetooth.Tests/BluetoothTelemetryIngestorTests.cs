@@ -308,6 +308,77 @@ public class BluetoothTelemetryIngestorTests
         announced.MotionDetected.Should().NotBeNull();
     }
 
+    [Fact]
+    public async Task Beacon_IsASensorThatReportsPresence_WithItsIdentityAndDistanceAsVendorProperties()
+    {
+        var (plugin, sink) = await NewPluginAsync();
+
+        await plugin.IngestDiscoveredDeviceAsync(DiscoveryWithMetadata(Mac, "Keys", "IBeacon"));
+        await plugin.IngestDeviceStateAsync(BeaconState(distance: 2));
+
+        var discovered = sink.Discovered.Should().ContainSingle().Subject.Should().BeOfType<DiscoveredSensorDevice>().Subject;
+        discovered.PresenceDetected.Should().NotBeNull();
+        discovered.UnmappedProperties!.Select(p => p.Key).Should()
+            .BeEquivalentTo(["ibeacon_uuid", "ibeacon_major", "ibeacon_minor", "measured_power", "distance"]);
+        var sensor = sink.TypedStates.Should().ContainSingle().Subject.State.Should().BeOfType<SensorDevice>().Subject;
+        sensor.PresenceDetected.Should().BeTrue();
+        var properties = sensor.UnmappedProperties!.ToDictionary(p => p.Key);
+        properties["ibeacon_uuid"].CurrentValue.Should().Be("e2c56db5-dffb-48d2-b060-d0f5a71096e0");
+        properties["ibeacon_major"].CurrentValue.Should().Be("258");
+        properties["distance"].CurrentValue.Should().Be("2");
+        properties["distance"].ValueType.Should().Be(UnmappedPropertyValueType.Number);
+        properties["distance"].Unit.Should().Be("m");
+    }
+
+    [Fact]
+    public async Task BeaconStateFrame_WithoutADiscovery_ClassifiesTheBeacon()
+    {
+        var (plugin, sink) = await NewPluginAsync();
+
+        await plugin.IngestDeviceStateAsync(BeaconState(distance: 2));
+
+        sink.Discovered.Should().ContainSingle().Subject.Should().BeOfType<DiscoveredSensorDevice>()
+            .Which.PresenceDetected.Should().NotBeNull();
+        sink.TypedStates.Should().ContainSingle().Subject.State.Should().BeOfType<SensorDevice>()
+            .Which.PresenceDetected.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task SilentBeacon_ReportsAbsence_AndThenUnavailable()
+    {
+        var (plugin, sink) = await NewPluginAsync();
+        await plugin.IngestDiscoveredDeviceAsync(DiscoveryWithMetadata(Mac, "Keys", "IBeacon"));
+        await plugin.IngestDeviceStateAsync(BeaconState(distance: 2));
+
+        await plugin.IngestDeviceStateAsync(State(Mac, ("online", false)));
+
+        var away = sink.TypedStates.Should().HaveCount(2).And.Subject.Last().State.Should().BeOfType<SensorDevice>().Subject;
+        away.PresenceDetected.Should().BeFalse();
+        away.Online.Should().BeFalse();
+        sink.AvailabilityChanges.Should().ContainSingle().Which.Should().Be((Mac, false));
+    }
+
+    [Fact]
+    public async Task ReannouncedBeacon_KeepsItsVendorProperties()
+    {
+        var (plugin, sink) = await NewPluginAsync();
+
+        await plugin.IngestDiscoveredDeviceAsync(DiscoveryWithMetadata(Mac, "Keys", "IBeacon"));
+        await plugin.IngestDiscoveredDeviceAsync(DiscoveryWithMetadata(Mac, "Keys", "Battery"));
+
+        var announced = sink.Discovered.Last().Should().BeOfType<DiscoveredSensorDevice>().Subject;
+        announced.PresenceDetected.Should().NotBeNull();
+        announced.UnmappedProperties.Should().HaveCount(5);
+    }
+
+    private static DeviceStateMessage BeaconState(int distance) => State(Mac,
+        ("presence", true),
+        ("ibeacon_uuid", "e2c56db5-dffb-48d2-b060-d0f5a71096e0"),
+        ("ibeacon_major", 258),
+        ("ibeacon_minor", 65534),
+        ("measured_power", -59),
+        ("distance", distance));
+
     private static async Task<(BluetoothPlugin Plugin, RecordingDeviceEventSink Sink)> NewPluginAsync()
     {
         var host = new BluetoothTestHostServices();
