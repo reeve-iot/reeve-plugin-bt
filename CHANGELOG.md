@@ -4,7 +4,7 @@ All notable changes to this project are recorded here, following
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The plugin and the adapter image are released together
 under one `vX.Y.Z` tag.
 
-## [Unreleased]
+## [1.7.0] - 2026-12-27
 
 ### Added
 
@@ -19,6 +19,8 @@ under one `vX.Y.Z` tag.
 
 ### Changed
 
+- Built on Reeve SDK 1.16.0 and packed with Reeve.PluginDev 1.16.0. The plugins need a Reeve host with SDK 1.16.0
+  support.
 - When the adapter tracks its limit of 512 devices and all of them are still being heard, it ignores every other
   device and logs a warning, instead of dropping a tracked device.
 
