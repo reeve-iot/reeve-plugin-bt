@@ -126,6 +126,16 @@ Check that the adapter is running and connected, and wait for the timeout. If it
 devices cannot be read or saved, check the volume. A device the adapter has forgotten keeps its last state until it is
 heard again; remove it in Reeve if it is gone for good.
 
+### The adapter logs that it ignores devices
+
+The adapter tracks its limit of devices, `MaxTrackedDevices` (default 512), and all of them are still being heard. It
+ignores every other device until a tracked one has gone offline. That can include a device Reeve already knows: one
+that made room while it was away and has come back stays offline, or absent, although it is in range.
+
+Raise the `minRssiDbm` parameter, for example to `-85`, so that distant devices are not tracked. A deployment you
+render yourself can also raise `Bluetooth__MaxTrackedDevices` (see the
+[configuration reference](operations/README.md#adapter)).
+
 ### Readings of an encrypted sensor do not decode
 
 The stored bindkey does not match the device, or no bindkey is set.

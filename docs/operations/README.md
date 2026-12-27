@@ -238,7 +238,7 @@ precedence over `Bluetooth__GatewayUrl`, `Bluetooth__WorkloadToken` and `Bluetoo
 | `MinRssiDbm` | `-100` | Signal floor for discovered devices. |
 | `OfflineTimeoutMinutes` | `10` | Minutes of silence before a tracked device is reported offline. |
 | `ForgetAfterHours` | `24` | Hours of silence before a tracked device, already reported offline, is forgotten and leaves the reconnect snapshot. |
-| `MaxTrackedDevices` | `512` | Most devices held at once. The offline device heard longest ago makes room for a new one; while every tracked device is still heard, new ones are ignored and the adapter logs a warning. The limit keeps the reconnect snapshot under the gateway's 1 MiB frame limit. |
+| `MaxTrackedDevices` | `512` | Most devices held at once. The offline device heard longest ago makes room for a new one; while every tracked device is still heard, every other one is ignored and the adapter logs a warning (see the [FAQ](../faq.md#the-adapter-logs-that-it-ignores-devices)). The limit bounds the snapshot sent on every reconnect. The adapter watches at most 400 devices at once and the plugin holds at most 2048, so a much higher value gains little. |
 | `RawAdvertisementLogging` | `false` | Log each device announcement and each device going offline. |
 | `BleDiscoveryEnabled` | `true` | Publish discovery candidates for devices with a stable address. |
 | `BindkeyStorePath` | `/var/lib/reeve-bluetooth/bindkeys.dat` | Encrypted bindkey store. The master key is written beside it as `<path>.key`, so the path must be on a persistent volume. The list of announced devices is written to `devices.json` in the same directory. |
@@ -275,7 +275,11 @@ precedence over `Bluetooth__GatewayUrl`, `Bluetooth__WorkloadToken` and `Bluetoo
   distance is estimated from the measured power and the signal strength, is rough, and is refreshed once a minute, as
   are the other properties when the tag changes them.
 
-  Presence means that the adapter heard the tag, so it also turns false when the radio has not worked for
+  A sensor that also sends iBeacon frames reports presence too, and then never goes offline: when it falls silent it
+  stays online with `presenceDetected` false and its last readings, so an old temperature looks current. Check
+  `presenceDetected` before relying on the readings of such a sensor.
+
+  Presence means that the adapter heard the tag, so every tag turns absent when the radio has not worked for
   `OfflineTimeoutMinutes`; the plugin is `Degraded` then. While the adapter is not running or has no session with Reeve,
   presence keeps its last value. After a restart the timeout starts again, so a tag that left in the meantime turns
   absent `OfflineTimeoutMinutes` after the adapter's start, without its other properties and readings, which are not

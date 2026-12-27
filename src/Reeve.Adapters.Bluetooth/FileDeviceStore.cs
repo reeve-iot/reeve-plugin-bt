@@ -18,7 +18,7 @@ public sealed class FileDeviceStore(IOptions<BluetoothAdapterOptions> options, I
         {
             if (!File.Exists(_filePath)) return Empty;
             if (JsonSerializer.Deserialize(File.ReadAllBytes(_filePath), AdapterProtocolJsonContext.Default.SnapshotPayload)
-                is { Devices: not null, States: not null } saved)
+                is { Devices: not null, States: not null } saved && IsUsable(saved))
             {
                 return saved;
             }
@@ -39,6 +39,12 @@ public sealed class FileDeviceStore(IOptions<BluetoothAdapterOptions> options, I
         FileBindkeyStore.WriteOwnerOnly(_filePath,
             JsonSerializer.SerializeToUtf8Bytes(devices, AdapterProtocolJsonContext.Default.SnapshotPayload));
     }
+
+    private static bool IsUsable(SnapshotPayload saved) =>
+        saved.Devices.All(d => d is { ExternalId: not null, Vendor: not null })
+        && saved.States.All(s => s is { ExternalId: not null, Telemetry: not null })
+        && saved.Devices.DistinctBy(d => d.ExternalId).Count() == saved.Devices.Count
+        && saved.States.DistinctBy(s => s.ExternalId).Count() == saved.States.Count;
 
     private static SnapshotPayload Empty => new([], []);
 

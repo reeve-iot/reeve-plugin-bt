@@ -37,6 +37,7 @@ public class BluetoothWorker : BackgroundService, IWorkloadSessionOwner, IWorklo
     private WorkloadSessionClient? _client;
     private volatile string? _scanFault = DiscoveryStartingReason;
     private bool _full;
+    private bool _saveFailed;
 
     internal const string DiscoveryStartingReason = "BLE discovery is starting";
     private TaskCompletionSource<string>? _scanLost;
@@ -425,7 +426,7 @@ public class BluetoothWorker : BackgroundService, IWorkloadSessionOwner, IWorklo
         var refused = _devices.TakeRefused();
         if (refused && !_full)
         {
-            _logger.LogWarning("The adapter tracks {Limit} devices, its limit, and ignores new ones until a tracked device has gone offline.",
+            _logger.LogWarning("The adapter tracks {Limit} devices, its limit, and ignores every other one until a tracked device has gone offline. A device Reeve already knows can be among the ignored and then keeps its last state. Raise the minimum RSSI to ignore distant devices.",
                 _options.MaxTrackedDevices);
         }
 
@@ -438,11 +439,14 @@ public class BluetoothWorker : BackgroundService, IWorkloadSessionOwner, IWorklo
         try
         {
             _deviceStore.Save(devices);
+            _saveFailed = false;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             _devices.MarkUnsaved();
-            _logger.LogError(ex, "The list of announced devices cannot be saved. If the adapter restarts now, a device that is never heard again keeps its last state in Reeve.");
+            if (_saveFailed) return;
+            _saveFailed = true;
+            _logger.LogError(ex, "The list of announced devices cannot be saved; the adapter keeps trying. If the adapter restarts now, a device that is never heard again keeps its last state in Reeve.");
         }
     }
 

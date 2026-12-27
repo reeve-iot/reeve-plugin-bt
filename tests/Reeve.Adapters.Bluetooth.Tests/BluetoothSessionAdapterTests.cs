@@ -1,5 +1,6 @@
 using System.Diagnostics.Metrics;
 using AwesomeAssertions;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
@@ -22,7 +23,8 @@ public sealed class BluetoothSessionAdapterTests : IAsyncDisposable
     private readonly TemporaryDeviceStore _devices = new();
     private readonly ManualTimeProvider _time = new();
 
-    private BluetoothWorker CreateWorker(MockWorkloadGateway gateway, IBleDecoder[]? decoders = null, BleDiscoveryHook? hook = null)
+    private BluetoothWorker CreateWorker(MockWorkloadGateway gateway, IBleDecoder[]? decoders = null, BleDiscoveryHook? hook = null,
+        ILogger<BluetoothWorker>? logger = null)
     {
         var options = Options.Create(new BluetoothAdapterOptions
         {
@@ -37,7 +39,7 @@ public sealed class BluetoothSessionAdapterTests : IAsyncDisposable
         });
 
         _worker = new BluetoothWorker(
-            NullLogger<BluetoothWorker>.Instance,
+            logger ?? NullLogger<BluetoothWorker>.Instance,
             options,
             _adapterClient,
             new BleAdvertisementParser(decoders ?? Array.Empty<IBleDecoder>(), CreateBluetoothMetrics()),
@@ -155,7 +157,7 @@ public sealed class BluetoothSessionAdapterTests : IAsyncDisposable
         {
             await StartAsync(CreateWorker(before, [new IbeaconDecoder()]), before);
             _adapterClient.RaiseAdvertisement(Beacon(Tag));
-            await AsyncWait.UntilAsync(() => States(before, Tag).Any(), "the tag is reported present");
+            await AsyncWait.UntilAsync(() => States(before, Tag).Count > 0, "the tag is reported present");
             await StopWorkerAsync();
         }
 
@@ -170,6 +172,44 @@ public sealed class BluetoothSessionAdapterTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Adapter_ThatCannotSaveItsDevices_LogsOneErrorPerFailurePeriod_AndSavesThemOnceItCan()
+    {
+        var log = new ListLogger<BluetoothWorker>();
+        int Errors() => log.Levels.Count(l => l == LogLevel.Error);
+        var staged = _devices.FilePath + ".tmp";
+        async Task SweepWithAFailedSaveAsync()
+        {
+            File.Delete(staged);
+            _time.Advance(TimeSpan.FromSeconds(15));
+            await AsyncWait.UntilAsync(() => File.Exists(staged), "the adapter tries to save again");
+        }
+
+        await using var gateway = new MockWorkloadGateway();
+        await StartAsync(CreateWorker(gateway, [new IbeaconDecoder()], logger: log), gateway);
+        Directory.CreateDirectory(_devices.FilePath);
+        _adapterClient.RaiseAdvertisement(Beacon(Tag));
+        await AsyncWait.UntilAsync(() => States(gateway, Tag).Count > 0, "the tag is announced");
+
+        await SweepWithAFailedSaveAsync();
+        await AsyncWait.UntilAsync(() => Errors() == 1, "the failure is logged");
+        await SweepWithAFailedSaveAsync();
+        await SweepWithAFailedSaveAsync();
+        Errors().Should().Be(1);
+
+        Directory.Delete(_devices.FilePath);
+        _time.Advance(TimeSpan.FromSeconds(15));
+        await AsyncWait.UntilAsync(() => File.Exists(_devices.FilePath), "the devices are saved once the volume is writable");
+        _devices.Open().Load().Devices.Should().ContainSingle().Which.ExternalId.Should().Be(Tag);
+
+        File.Delete(_devices.FilePath);
+        Directory.CreateDirectory(_devices.FilePath);
+        _adapterClient.RaiseAdvertisement(Beacon("C0:11:22:33:44:56"));
+        await AsyncWait.UntilAsync(() => States(gateway, "C0:11:22:33:44:56").Count > 0, "another tag is announced");
+        await SweepWithAFailedSaveAsync();
+        await AsyncWait.UntilAsync(() => Errors() == 2, "a new failure is logged again");
+    }
+
+    [Fact]
     public async Task Adapter_ReportsABeaconOnlyFromAStableAddress()
     {
         await using var gateway = new MockWorkloadGateway();
@@ -178,7 +218,7 @@ public sealed class BluetoothSessionAdapterTests : IAsyncDisposable
         _adapterClient.RaiseAdvertisement(Beacon("5A:00:00:00:00:01"), stableAddress: false);
         _adapterClient.RaiseAdvertisement(Beacon(Tag));
 
-        await AsyncWait.UntilAsync(() => States(gateway, Tag).Any(), "the tag heard after the rotating one is reported");
+        await AsyncWait.UntilAsync(() => States(gateway, Tag).Count > 0, "the tag heard after the rotating one is reported");
         States(gateway, "5A:00:00:00:00:01").Should().BeEmpty();
         Discoveries(gateway, "5A:00:00:00:00:01").Should().BeEmpty();
     }

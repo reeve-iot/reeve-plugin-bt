@@ -19,8 +19,8 @@ under one `vX.Y.Z` tag.
 
 ### Changed
 
-- When the adapter tracks its limit of 512 devices and all of them are still being heard, it ignores new devices and
-  logs a warning, instead of dropping a tracked device.
+- When the adapter tracks its limit of 512 devices and all of them are still being heard, it ignores every other
+  device and logs a warning, instead of dropping a tracked device.
 
 ### Fixed
 

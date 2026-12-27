@@ -1,6 +1,7 @@
 using System.Runtime.Versioning;
 using System.Text.Json;
 using AwesomeAssertions;
+using Microsoft.Extensions.Logging;
 using Reeve.Adapters.Protocol;
 using Reeve.Adapters.Protocol.Session;
 using Xunit;
@@ -37,12 +38,23 @@ public sealed class FileDeviceStoreTests : IDisposable
     [InlineData("{\"devices\":[")]
     [InlineData("{}")]
     [InlineData("null")]
+    [InlineData("{\"devices\":[null],\"states\":[]}")]
+    [InlineData("{\"devices\":[{}],\"states\":[]}")]
+    [InlineData("{\"devices\":[],\"states\":[null]}")]
+    [InlineData("{\"devices\":[],\"states\":[{}]}")]
+    [InlineData("{\"devices\":[],\"states\":[{\"externalId\":\"A\"}]}")]
+    [InlineData("{\"devices\":[],\"states\":[{\"externalId\":\"A\",\"telemetry\":{}},{\"externalId\":\"A\",\"telemetry\":{}}]}")]
+    [InlineData("{\"devices\":[{\"externalId\":\"A\",\"vendor\":\"x\"},{\"externalId\":\"A\",\"vendor\":\"x\"}],\"states\":[]}")]
     public void AnUnreadableFile_LoadsNoDevices_AndTheNextSaveReplacesIt(string contents)
     {
         File.WriteAllText(_store.FilePath, contents);
 
-        var store = _store.Open();
-        store.Load().Devices.Should().BeEmpty();
+        var log = new ListLogger<FileDeviceStore>();
+        var store = _store.Open(log);
+        var loaded = store.Load();
+        loaded.Devices.Should().BeEmpty();
+        loaded.States.Should().BeEmpty();
+        log.Levels.Should().Equal(LogLevel.Warning);
 
         store.Save(new SnapshotPayload([new DiscoveredDeviceMessage("C0:11:22:33:44:55", "iBeacon")], []));
         _store.Open().Load().Devices.Should().ContainSingle();

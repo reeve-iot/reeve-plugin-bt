@@ -205,13 +205,15 @@ instead of an exception, so the caller's wait ends.
   leaves nothing in the reconnect snapshot.
 - The device table holds at most `MaxTrackedDevices` devices, which bounds the snapshot. A new device takes the place
   of the offline one heard longest ago. When every tracked device is still being heard, the new one is ignored and
-  the adapter logs a warning.
+  the adapter logs a warning. The table remembers nothing about a device that made room, so one that comes back to a
+  full table is ignored like any other and stays offline, or absent, in Reeve until there is room.
 - Reeve removes nothing when a device leaves the table, so a device that left it unreported would keep its last state
   for ever. A device therefore leaves the table only after it was reported offline, and only while a gateway session
   is up: without one it stays, and the next snapshot carries its offline state.
-- The announced devices, without their readings, are saved as `devices.json` beside the bindkey store, at most every
-  15 seconds and when the adapter stops. A restarted adapter loads them, counts their silence from its own start, and
-  so reports the ones that never come back. A list it cannot read is logged and starts empty.
+- The announced devices are saved as `devices.json` beside the bindkey store, at most every 15 seconds and when the
+  adapter stops. A device that is being heard is saved without its readings, so that an old one is never reported as
+  fresh. For a silent device the report of its silence is saved, which for an iBeacon holds its last readings. A restarted adapter loads them, counts their silence from its own start, and
+  so reports the ones that never come back. A list it cannot read or use is logged and starts empty.
 - Times are monotonic, so a clock step on a board without a real-time clock does not forget every device at once.
 - Most advertisements repeat the last reading with only a new RSSI or frame counter. Every advertisement counts as
   hearing the device, but a state frame goes out only when a reading changed, the device was announced, or 60 s
@@ -270,7 +272,7 @@ The plugin announces a beacon as a sensor with `presenceDetected` and five vendo
 beacon capability has been silent for the offline timeout, the adapter sends an ordinary state with `presence` false,
 its last readings and no distance, instead of `online` false. The device stays available in Reeve, because a state
 implies that it is, and an automation can act on the tag leaving. A sensor that also sends iBeacon frames is treated
-the same way, so its silence shows as absence and not as offline.
+the same way, so its silence shows as absence and not as offline: it stays online with its last readings.
 
 ## Wire contracts
 
@@ -392,5 +394,5 @@ learned from the other.
   plugin maps no HTTP routes.
 - MAC addresses are personal data. The adapter logs them only at `Debug` level, and discovery candidates carry
   them hashed.
-- A gone device leaves nothing in the reconnect snapshot, and the snapshot stays under the gateway's frame limit.
+- A gone device leaves nothing in the reconnect snapshot, and `MaxTrackedDevices` bounds the snapshot.
 - The wire literals above are declared on both sides and change together.
