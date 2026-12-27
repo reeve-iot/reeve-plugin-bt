@@ -4,6 +4,17 @@ All notable changes to Reeve.Ble.Decoding are recorded here, following
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The library is released on its own, under a
 `ble-decoding/vX.Y.Z` tag, independently of the Bluetooth plugin.
 
+## [1.5.0] - 2026-12-27
+
+### Added
+
+- `SwitchBotDecoder` decodes the readings SwitchBot sensors broadcast: the meters (Meter, Meter Plus,
+  Indoor/Outdoor Thermo-Hygrometer, Meter Pro, Meter Pro CO2), the Hub 2, and the motion, contact and water leak
+  sensors. It reads the model from the service data, so an advertisement without service data is not decoded. A
+  host that receives the advertisement and the scan response separately has to hand the decoder both together.
+  Besides the readings the other decoders produce, it reports `co2` (capability `Co2`), `motion` (`Motion`),
+  `contact` (`Contact`), `leak` (`Leak`), `tamper` (`Tamper`) and `battery_low` (`BatteryLow`).
+
 ## [1.4.1] - 2026-12-10
 
 ### Changed

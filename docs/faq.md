@@ -145,6 +145,12 @@ The adapter tracks a device only once one of its advertisements decodes to a rea
 MiBeacon frame waiting for its bindkey. Phones, wearables and most beacons are neither. A beacon with a public or
 static address still shows up as a discovery candidate.
 
+### Why does my SwitchBot bot, curtain, plug or lock not appear?
+
+The integration reads advertisements and opens no connections, and those devices are operated over a connection.
+Only the SwitchBot sensors are reported: the meters, the Hub 2's readings, and the motion, contact and water leak
+sensors. See [supported devices](operations/README.md#supported-devices).
+
 ### Why is there no discovery candidate for my device?
 
 A candidate is published only for a public or static random address. Resolvable and non-resolvable private

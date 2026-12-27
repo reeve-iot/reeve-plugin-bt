@@ -63,6 +63,12 @@ public sealed partial class BluetoothPlugin
                 Humidity = device.Humidity ?? earlier.Humidity,
                 Illuminance = device.Illuminance ?? earlier.Illuminance,
                 BatteryLevel = device.BatteryLevel ?? earlier.BatteryLevel,
+                Co2 = device.Co2 ?? earlier.Co2,
+                MotionDetected = device.MotionDetected ?? earlier.MotionDetected,
+                ContactOpen = device.ContactOpen ?? earlier.ContactOpen,
+                LeakDetected = device.LeakDetected ?? earlier.LeakDetected,
+                TamperDetected = device.TamperDetected ?? earlier.TamperDetected,
+                BatteryLow = device.BatteryLow ?? earlier.BatteryLow,
             }
             : device;
 
@@ -114,12 +120,18 @@ public sealed partial class BluetoothPlugin
             && online.ValueKind == JsonValueKind.False;
     }
 
-    private static readonly (string StateKey, string Capability)[] SensorStateKeyToCapability =
+    private static readonly (string StateKey, string Capability, bool Toggle)[] SensorStateKeyToCapability =
     {
-        ("temperature", "Temperature"),
-        ("humidity", "Humidity"),
-        ("illuminance", "Illuminance"),
-        ("battery", "Battery"),
+        ("temperature", "Temperature", false),
+        ("humidity", "Humidity", false),
+        ("illuminance", "Illuminance", false),
+        ("battery", "Battery", false),
+        ("co2", "Co2", false),
+        ("motion", "Motion", true),
+        ("contact", "Contact", true),
+        ("leak", "Leak", true),
+        ("tamper", "Tamper", true),
+        ("battery_low", "BatteryLow", true),
     };
 
     private async Task TryUpgradeUnknownDeviceFromStateAsync(string externalId, string stateJson, CancellationToken ct)
@@ -176,9 +188,9 @@ public sealed partial class BluetoothPlugin
             }
 
             var caps = new List<string>(SensorStateKeyToCapability.Length);
-            foreach (var (stateKey, capability) in SensorStateKeyToCapability)
+            foreach (var (stateKey, capability, toggle) in SensorStateKeyToCapability)
             {
-                if (doc.RootElement.TryGetProperty(stateKey, out var v) && v.ValueKind == JsonValueKind.Number)
+                if (doc.RootElement.TryGetProperty(stateKey, out var v) && IsReading(v, toggle))
                 {
                     caps.Add(capability);
                 }
@@ -191,6 +203,10 @@ public sealed partial class BluetoothPlugin
             return Array.Empty<string>();
         }
     }
+
+    private static bool IsReading(JsonElement value, bool toggle) => toggle
+        ? value.ValueKind is JsonValueKind.True or JsonValueKind.False
+        : value.ValueKind == JsonValueKind.Number;
 
     private static TypedDiscoveredDevice BuildDiscoveredDevice(DiscoveredDeviceMessage message)
     {
@@ -211,25 +227,35 @@ public sealed partial class BluetoothPlugin
     {
         bool Has(string c) => caps.Contains(c, StringComparer.OrdinalIgnoreCase);
 
-        var temperature = Has("Temperature") ? new DiscoveredNumericFeature("temperature", "Temperature", false, Unit: "°C") : null;
-        var humidity = Has("Humidity") ? new DiscoveredNumericFeature("humidity", "Humidity", false, Unit: "%") : null;
-        var illuminance = Has("Illuminance") ? new DiscoveredNumericFeature("illuminance", "Illuminance", false, Unit: "lx") : null;
-        var battery = Has("Battery") ? new DiscoveredNumericFeature("battery", "Battery", false, Unit: "%") : null;
+        DiscoveredNumericFeature? Numeric(string capability, string stateKey, string displayName, string unit) =>
+            Has(capability) ? new DiscoveredNumericFeature(stateKey, displayName, false, Unit: unit) : null;
 
-        if (temperature is null && humidity is null && illuminance is null && battery is null)
-        {
-            return null;
-        }
+        DiscoveredToggleFeature? Toggle(string capability, string stateKey, string displayName) =>
+            Has(capability) ? new DiscoveredToggleFeature(stateKey, displayName, false) : null;
 
-        return new DiscoveredSensorDevice(
+        var sensor = new DiscoveredSensorDevice(
             externalId,
             friendlyName,
             null,
-            Temperature: temperature,
-            Humidity: humidity,
-            Illuminance: illuminance,
-            BatteryLevel: battery);
+            Temperature: Numeric("Temperature", "temperature", "Temperature", "°C"),
+            Humidity: Numeric("Humidity", "humidity", "Humidity", "%"),
+            Illuminance: Numeric("Illuminance", "illuminance", "Illuminance", "lx"),
+            MotionDetected: Toggle("Motion", "motion", "Motion"),
+            BatteryLow: Toggle("BatteryLow", "battery_low", "Battery low"),
+            BatteryLevel: Numeric("Battery", "battery", "Battery", "%"),
+            ContactOpen: Toggle("Contact", "contact", "Contact"),
+            Co2: Numeric("Co2", "co2", "Carbon dioxide", "ppm"),
+            LeakDetected: Toggle("Leak", "leak", "Leak"),
+            TamperDetected: Toggle("Tamper", "tamper", "Tamper"));
+
+        return HasReading(sensor) ? sensor : null;
     }
+
+    private static bool HasReading(DiscoveredSensorDevice sensor) =>
+        sensor.Temperature is not null || sensor.Humidity is not null || sensor.Illuminance is not null
+        || sensor.BatteryLevel is not null || sensor.Co2 is not null || sensor.MotionDetected is not null
+        || sensor.ContactOpen is not null || sensor.LeakDetected is not null || sensor.TamperDetected is not null
+        || sensor.BatteryLow is not null;
 
     private static string[]? TryReadBleDiscoveryCapabilities(DiscoveredDeviceMessage message)
     {

@@ -58,7 +58,11 @@ public static class BluetoothStateParser
             BatteryLevel: ReadDoubleOrNull(p, d.BatteryLevel?.StateKey),
             BatteryLow: d.BatteryLow is { } bl ? p.GetToggle(bl.StateKey) : null,
             LinkQuality: null,
-            UnmappedProperties: MapUnmappedOrNull(d.UnmappedProperties, p));
+            UnmappedProperties: MapUnmappedOrNull(d.UnmappedProperties, p),
+            ContactOpen: d.ContactOpen is { } contact ? p.GetToggle(contact.StateKey) : null,
+            Co2: ReadDoubleOrNull(p, d.Co2?.StateKey),
+            LeakDetected: d.LeakDetected is { } leak ? p.GetToggle(leak.StateKey) : null,
+            TamperDetected: d.TamperDetected is { } tamper ? p.GetToggle(tamper.StateKey) : null);
     }
 
     private static double? ReadDoubleOrNull(VendorPayload p, string? key) =>

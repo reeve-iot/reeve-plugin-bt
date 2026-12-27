@@ -237,6 +237,77 @@ public class BluetoothTelemetryIngestorTests
             .Which.Humidity.Should().Be(50.0);
     }
 
+    [Fact]
+    public async Task ContactSensor_ReportsContactMotionAndBattery()
+    {
+        var (plugin, sink) = await NewPluginAsync();
+
+        await plugin.IngestDiscoveredDeviceAsync(DiscoveryWithMetadata(Mac, "SwitchBot Contact Sensor", "Motion", "Contact", "Battery"));
+        await plugin.IngestDeviceStateAsync(State(Mac, ("motion", true), ("contact", false), ("battery", 95)));
+
+        var discovered = sink.Discovered.Should().ContainSingle().Subject.Should().BeOfType<DiscoveredSensorDevice>().Subject;
+        discovered.ContactOpen.Should().NotBeNull();
+        discovered.MotionDetected.Should().NotBeNull();
+        discovered.Temperature.Should().BeNull();
+        var sensor = sink.TypedStates.Should().ContainSingle().Subject.State.Should().BeOfType<SensorDevice>().Subject;
+        sensor.ContactOpen.Should().BeFalse();
+        sensor.MotionDetected.Should().BeTrue();
+        sensor.BatteryLevel.Should().Be(95);
+    }
+
+    [Fact]
+    public async Task LeakDetector_ReportsLeakTamperAndLowBattery()
+    {
+        var (plugin, sink) = await NewPluginAsync();
+
+        await plugin.IngestDiscoveredDeviceAsync(DiscoveryWithMetadata(Mac, "SwitchBot Water Leak Detector", "Leak", "Tamper", "Battery", "BatteryLow"));
+        await plugin.IngestDeviceStateAsync(State(Mac, ("leak", true), ("tamper", false), ("battery", 9), ("battery_low", true)));
+
+        var sensor = sink.TypedStates.Should().ContainSingle().Subject.State.Should().BeOfType<SensorDevice>().Subject;
+        sensor.LeakDetected.Should().BeTrue();
+        sensor.TamperDetected.Should().BeFalse();
+        sensor.BatteryLow.Should().BeTrue();
+        sensor.BatteryLevel.Should().Be(9);
+    }
+
+    [Fact]
+    public async Task Co2Meter_ReportsCarbonDioxide()
+    {
+        var (plugin, sink) = await NewPluginAsync();
+
+        await plugin.IngestDiscoveredDeviceAsync(DiscoveryWithMetadata(Mac, "SwitchBot Meter Pro CO2", "Temperature", "Humidity", "Co2"));
+        await plugin.IngestDeviceStateAsync(State(Mac, ("temperature", 27.7), ("humidity", 36.0), ("co2", 725)));
+
+        sink.Discovered.Should().ContainSingle().Subject.Should().BeOfType<DiscoveredSensorDevice>().Which.Co2!.Unit.Should().Be("ppm");
+        sink.TypedStates.Should().ContainSingle().Subject.State.Should().BeOfType<SensorDevice>().Which.Co2.Should().Be(725);
+    }
+
+    [Fact]
+    public async Task StateFrameWithOnlyBinaryReadings_ClassifiesTheDevice()
+    {
+        var (plugin, sink) = await NewPluginAsync();
+
+        await plugin.IngestDeviceStateAsync(State(Mac, ("leak", false), ("tamper", false)));
+
+        var discovered = sink.Discovered.Should().ContainSingle().Subject.Should().BeOfType<DiscoveredSensorDevice>().Subject;
+        discovered.LeakDetected.Should().NotBeNull();
+        discovered.TamperDetected.Should().NotBeNull();
+        sink.TypedStates.Should().ContainSingle().Subject.State.Should().BeOfType<SensorDevice>().Which.LeakDetected.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task ReannouncedBinarySensor_WithFewerReadings_KeepsEverySlotAnnouncedBefore()
+    {
+        var (plugin, sink) = await NewPluginAsync();
+
+        await plugin.IngestDiscoveredDeviceAsync(DiscoveryWithMetadata(Mac, "SwitchBot Contact Sensor", "Motion", "Contact", "Battery"));
+        await plugin.IngestDiscoveredDeviceAsync(DiscoveryWithMetadata(Mac, "SwitchBot Contact Sensor", "Battery"));
+
+        var announced = sink.Discovered.Last().Should().BeOfType<DiscoveredSensorDevice>().Subject;
+        announced.ContactOpen.Should().NotBeNull();
+        announced.MotionDetected.Should().NotBeNull();
+    }
+
     private static async Task<(BluetoothPlugin Plugin, RecordingDeviceEventSink Sink)> NewPluginAsync()
     {
         var host = new BluetoothTestHostServices();

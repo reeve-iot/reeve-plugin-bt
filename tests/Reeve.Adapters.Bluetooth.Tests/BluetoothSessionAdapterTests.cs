@@ -114,6 +114,37 @@ public sealed class BluetoothSessionAdapterTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Adapter_PublishesASwitchBotContactSensor_WithItsBinaryReadings()
+    {
+        await using var gateway = new MockWorkloadGateway();
+        var worker = CreateWorker(gateway, new IBleDecoder[] { new SwitchBotDecoder() });
+
+        await worker.StartAsync(CancellationToken.None);
+        await AsyncWait.UntilAsync(() => gateway.CurrentSession?.IsEstablished == true, "session established");
+
+        _adapterClient.RaiseAdvertisement(new BluetoothAdvertisement("CB:39:CD:C4:3D:46", null, -58,
+            new Dictionary<ushort, byte[]> { [0x0969] = Convert.FromHexString("CB39CDC43D46849C0017005144") },
+            new Dictionary<string, byte[]> { ["0000fd3d-0000-1000-8000-00805f9b34fb"] = Convert.FromHexString("6440DA020017005144") },
+            DateTimeOffset.UtcNow));
+
+        DeviceStateMessage? state = null;
+        await AsyncWait.UntilAsync(
+            () => (state = gateway.Recorder.FramesOfType(SessionFrameType.Data)
+                      .Select(f => SessionProtocol.TryReadPayload<DeviceStateMessage>(f.Envelope).Payload)
+                      .FirstOrDefault(s => s is { Telemetry: not null } && s.ExternalId == "CB:39:CD:C4:3D:46")) is not null,
+            "the contact sensor's state reaches the gateway");
+
+        state!.Telemetry["contact"].ToString().Should().Be("True");
+        state.Telemetry["motion"].ToString().Should().Be("True");
+        state.Telemetry["battery"].ToString().Should().Be("90");
+        var discovery = gateway.Recorder.FramesOfType(SessionFrameType.Data)
+            .Select(f => SessionProtocol.TryReadPayload<DiscoveredDeviceMessage>(f.Envelope).Payload)
+            .First(d => d?.ExternalId == "CB:39:CD:C4:3D:46" && d.Vendor == "SwitchBot");
+        discovery!.Capabilities.Should().BeEquivalentTo(["Motion", "Contact", "Battery"]);
+        discovery.FriendlyName.Should().Be("SwitchBot Contact Sensor");
+    }
+
+    [Fact]
     public async Task A_candidate_first_heard_before_the_handshake_is_announced_once_the_session_is_up()
     {
         var helloAck = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);

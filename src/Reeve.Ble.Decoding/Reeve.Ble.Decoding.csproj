@@ -14,8 +14,8 @@
     <Authors>grzonu</Authors>
     <Company>grzonu</Company>
     <Copyright>Copyright (c) 2026 grzonu</Copyright>
-    <Description>Transport-agnostic BLE advertisement decode core: encrypted MiBeacon (0xFE95, AES-CCM) and BTHome v2 (0xFCD2) decoders, a per-MAC rotating-telemetry accumulator, and a raw GAP parser. Shared by the Reeve ESPHome plugin's Bluetooth proxy (reeve-common-plugins) and the Reeve Bluetooth plugin's adapter (reeve-plugin-bt) so the two cannot drift.</Description>
-    <PackageTags>reeve bluetooth ble mibeacon bthome decoder</PackageTags>
+    <Description>Transport-agnostic BLE advertisement decode core: encrypted MiBeacon (0xFE95, AES-CCM), BTHome v2 (0xFCD2) and SwitchBot sensor (0xFD3D) decoders, a per-MAC rotating-telemetry accumulator, and a raw GAP parser. Shared by the Reeve ESPHome plugin's Bluetooth proxy (reeve-common-plugins) and the Reeve Bluetooth plugin's adapter (reeve-plugin-bt) so the two cannot drift.</Description>
+    <PackageTags>reeve bluetooth ble mibeacon bthome switchbot decoder</PackageTags>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageProjectUrl>https://github.com/reeve-iot/reeve-plugin-bt</PackageProjectUrl>
