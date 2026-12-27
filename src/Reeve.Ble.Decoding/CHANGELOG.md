@@ -15,9 +15,9 @@ All notable changes to Reeve.Ble.Decoding are recorded here, following
   Besides the readings the other decoders produce, it reports `co2` (capability `Co2`), `motion` (`Motion`),
   `contact` (`Contact`), `leak` (`Leak`), `tamper` (`Tamper`) and `battery_low` (`BatteryLow`).
 
-- `IBeaconDecoder` decodes iBeacon frames: `presence`, `ibeacon_uuid`, `ibeacon_major`, `ibeacon_minor`,
+- `IbeaconDecoder` decodes iBeacon frames: `presence`, `ibeacon_uuid`, `ibeacon_major`, `ibeacon_minor`,
   `measured_power` and an estimated `distance` in metres, with the capability `IBeacon`. Register it after the
-  sensor decoders. The distance changes with nearly every frame; `IBeaconDecoder.DistanceKey` names it for a host
+  sensor decoders. The distance changes with nearly every frame; `IbeaconDecoder.DistanceKey` names it for a host
   that publishes on change.
 
 ## [1.4.1] - 2026-12-10

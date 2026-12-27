@@ -5,7 +5,7 @@ namespace Reeve.Ble.Decoding;
 /// <summary>Decodes iBeacon advertisements (Apple manufacturer data, type 0x02, length 0x15): the proximity UUID,
 /// major, minor and measured power, and a distance estimated from the measured power and the RSSI of the frame.
 /// Beacons that carry measurements instead of an identity in major and minor (Tilt hydrometers) are not claimed.</summary>
-public class IBeaconDecoder : IBleDecoder
+public class IbeaconDecoder : IBleDecoder
 {
     /// <summary>The capability every decoded iBeacon carries.</summary>
     public const string Capability = "IBeacon";
@@ -80,7 +80,7 @@ public class IBeaconDecoder : IBleDecoder
 
     private static bool TryReadFrame(BluetoothAdvertisement advertisement, out byte[] frame, out Guid uuid)
     {
-        uuid = default;
+        uuid = Guid.Empty;
         if (!advertisement.ManufacturerData.TryGetValue(AppleCompanyId, out frame!)
             || frame.Length < FrameLength || frame[0] != 0x02 || frame[1] != 0x15)
         {

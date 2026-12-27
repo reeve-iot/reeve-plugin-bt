@@ -18,7 +18,7 @@ public class BleDeviceTableTests
     public BleDeviceTableTests()
     {
         _parser = new BleAdvertisementParser(
-            [new MiBeaconDecoder(_bindkeys, NullLogger<MiBeaconDecoder>.Instance), new IBeaconDecoder()]);
+            [new MiBeaconDecoder(_bindkeys, NullLogger<MiBeaconDecoder>.Instance), new IbeaconDecoder()]);
     }
 
     private BleDeviceTable.Heard? Hear(BleDeviceTable table, BluetoothAdvertisement adv, bool stableAddress = true)

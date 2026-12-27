@@ -145,13 +145,15 @@ public sealed partial class BluetoothPlugin
         ("ibeacon_uuid", "IBeacon", JsonValueKind.String),
     };
 
+    private const string NumberValue = "number";
+
     private static readonly DiscoveredUnmappedProperty[] BeaconProperties =
     [
         new("ibeacon_uuid", "Proximity UUID", false, "string"),
-        new("ibeacon_major", "Major", false, "number"),
-        new("ibeacon_minor", "Minor", false, "number"),
-        new("measured_power", "Measured power", false, "number", Unit: "dBm"),
-        new("distance", "Estimated distance", false, "number", Unit: "m"),
+        new("ibeacon_major", "Major", false, NumberValue),
+        new("ibeacon_minor", "Minor", false, NumberValue),
+        new("measured_power", "Measured power", false, NumberValue, Unit: "dBm"),
+        new("distance", "Estimated distance", false, NumberValue, Unit: "m"),
     ];
 
     private async Task TryUpgradeUnknownDeviceFromStateAsync(string externalId, string stateJson, CancellationToken ct)

@@ -19,7 +19,7 @@ deliver them.
 
 `ibeacon.json` holds the advertisements in the tests of [ibeacon-ble](https://github.com/Bluetooth-Devices/ibeacon-ble)
 1.2.0, the parser Home Assistant's `ibeacon` integration uses, with what that parser returned for each: `beacon`
-is `null` when it refused the frame. `IBeaconDecoderTests` compares `IBeaconDecoder` with it.
+is `null` when it refused the frame. `IbeaconDecoderTests` compares `IbeaconDecoder` with it.
 
 The frames come from PySwitchbot and ibeacon-ble, which are both under the MIT licence:
 

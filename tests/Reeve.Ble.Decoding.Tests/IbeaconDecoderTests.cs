@@ -4,10 +4,10 @@ using Xunit;
 
 namespace Reeve.Ble.Decoding.Tests;
 
-public class IBeaconDecoderTests
+public class IbeaconDecoderTests
 {
     private const ushort Apple = 0x004C;
-    private readonly IBeaconDecoder _decoder = new();
+    private readonly IbeaconDecoder _decoder = new();
 
     private static readonly byte[] Frame =
     [
@@ -134,7 +134,7 @@ public class IBeaconDecoderTests
             new Dictionary<string, byte[]>(),
             DateTimeOffset.UnixEpoch);
 
-        var decoded = new BleAdvertisementParser([new IBeaconDecoder()]).Parse(advertisement);
+        var decoded = new BleAdvertisementParser([new IbeaconDecoder()]).Parse(advertisement);
 
         var beacon = frame.GetProperty("beacon");
         if (beacon.ValueKind == JsonValueKind.Null)
