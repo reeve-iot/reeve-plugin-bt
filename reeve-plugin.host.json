@@ -8,7 +8,7 @@
   "capabilities": [
     "input"
   ],
-  "minSdkVersion": "1.14.1",
+  "minSdkVersion": "1.16.0",
   "permissions": [
     {
       "code": "storage",
